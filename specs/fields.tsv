@@ -1,0 +1,186 @@
+# Single Source of Truth for full EN 16931 / XRechnung 3.0.2 / ZUGFeRD bidirectional CII <-> UBL mapping.
+# Columns: scope	bt	field	profiles	kind	cii_path	ubl_path
+# Profiles: MIN, BWL (BASIC WL), BAS (BASIC), EN (EN16931), EXT (EXTENDED), XR (XRechnung), ALL
+# Kinds: str, opt, date, opt_date, dec, opt_dec, dec_cur, opt_dec_cur, opt_dec_cur_both, attr(name), opt_attr(name)
+
+# --- Document Header (BG-2, BT-1..BT-24) ---
+doc	BT-24	profile_id	ALL	str	rsm:ExchangedDocumentContext/ram:GuidelineSpecifiedDocumentContextParameter/ram:ID	cbc:CustomizationID
+doc	BT-23	business_process	EN|EXT|XR	opt	rsm:ExchangedDocumentContext/ram:BusinessProcessSpecifiedDocumentContextParameter/ram:ID	cbc:ProfileID
+doc	BT-1	id	ALL	str	rsm:ExchangedDocument/ram:ID	cbc:ID
+doc	BT-2	issue_date	ALL	date	rsm:ExchangedDocument/ram:IssueDateTime/udt:DateTimeString[@format=102]	cbc:IssueDate
+doc	BT-9	due_date	BWL|BAS|EN|EXT|XR	opt_date	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradePaymentTerms/ram:DueDateDateTime/udt:DateTimeString[@format=102]	cbc:DueDate|cac:PaymentMeans/cbc:PaymentDueDate
+doc	BT-3	type_code	ALL	str	rsm:ExchangedDocument/ram:TypeCode	cbc:InvoiceTypeCode|cbc:CreditNoteTypeCode
+doc	BT-5	currency	ALL	str	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:InvoiceCurrencyCode	cbc:DocumentCurrencyCode
+doc	BT-6	tax_currency	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:TaxCurrencyCode	cbc:TaxCurrencyCode
+doc	BT-8	tax_point_date_code	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax/ram:DueDateTypeCode	cac:InvoicePeriod/cbc:DescriptionCode
+doc	BT-10	buyer_reference	ALL	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerReference	cbc:BuyerReference
+doc	BT-11	project_ref	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SpecifiedProcuringProject/ram:ID	cac:ProjectReference/cbc:ID
+doc	BT-12	contract_ref	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:ContractReferencedDocument/ram:IssuerAssignedID	cac:ContractDocumentReference/cbc:ID
+doc	BT-13	order_ref	ALL	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerOrderReferencedDocument/ram:IssuerAssignedID	cac:OrderReference/cbc:ID
+doc	BT-14	sales_order_ref	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerOrderReferencedDocument/ram:IssuerAssignedID	cac:OrderReference/cbc:SalesOrderID
+doc	BT-15	receipt_ref	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ReceivingAdviceReferencedDocument/ram:IssuerAssignedID	cac:ReceiptDocumentReference/cbc:ID
+doc	BT-16	despatch_ref	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:DespatchAdviceReferencedDocument/ram:IssuerAssignedID	cac:DespatchDocumentReference/cbc:ID
+doc	BT-17	tender_ref	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:AdditionalReferencedDocument[ram:TypeCode=50]/ram:IssuerAssignedID	cac:OriginatorDocumentReference/cbc:ID
+doc	BT-18	invoiced_object_id	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:AdditionalReferencedDocument[ram:TypeCode=130]/ram:IssuerAssignedID	cac:AdditionalDocumentReference[cbc:DocumentTypeCode=130]/cbc:ID
+doc	BT-18-1	invoiced_object_scheme	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:AdditionalReferencedDocument[ram:TypeCode=130]/ram:ReferenceTypeCode	cac:AdditionalDocumentReference[cbc:DocumentTypeCode=130]/cbc:ID@schemeID
+doc	BT-19	buyer_accounting_ref	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:ReceivableSpecifiedTradeAccountingAccount/ram:ID	cbc:AccountingCost
+doc	BT-20	payment_terms	BWL|BAS|EN|EXT|XR	opt_raw	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradePaymentTerms/ram:Description	cac:PaymentTerms/cbc:Note
+doc	BT-73	period_start	BWL|BAS|EN|EXT|XR	opt_date	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:BillingSpecifiedPeriod/ram:StartDateTime/udt:DateTimeString[@format=102]	cac:InvoicePeriod/cbc:StartDate
+doc	BT-74	period_end	BWL|BAS|EN|EXT|XR	opt_date	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:BillingSpecifiedPeriod/ram:EndDateTime/udt:DateTimeString[@format=102]	cac:InvoicePeriod/cbc:EndDate
+
+# --- Seller (BG-4, BG-5, BG-6) ---
+doc	BT-27	seller.name	ALL	str	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:Name	cac:AccountingSupplierParty/cac:Party/cac:PartyLegalEntity/cbc:RegistrationName
+doc	BT-28	seller.trading_name	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:SpecifiedLegalOrganization/ram:TradingBusinessName	cac:AccountingSupplierParty/cac:Party/cac:PartyName/cbc:Name
+doc	BT-30	seller.legal_id	ALL	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:SpecifiedLegalOrganization/ram:ID	cac:AccountingSupplierParty/cac:Party/cac:PartyLegalEntity/cbc:CompanyID
+doc	BT-30-1	seller.legal_id_scheme	ALL	opt_attr(schemeID)	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:SpecifiedLegalOrganization/ram:ID	cac:AccountingSupplierParty/cac:Party/cac:PartyLegalEntity/cbc:CompanyID
+doc	BT-31	seller.vat_id	ALL	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:SpecifiedTaxRegistration[ram:ID@schemeID=VA]/ram:ID	cac:AccountingSupplierParty/cac:Party/cac:PartyTaxScheme[cac:TaxScheme/cbc:ID=VAT]/cbc:CompanyID
+doc	BT-32	seller.tax_id	ALL	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:SpecifiedTaxRegistration[ram:ID@schemeID=FC]/ram:ID	cac:AccountingSupplierParty/cac:Party/cac:PartyTaxScheme[cac:TaxScheme/cbc:ID=FC]/cbc:CompanyID
+doc	BT-33	seller.legal_form	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:Description	cac:AccountingSupplierParty/cac:Party/cac:PartyLegalEntity/cbc:CompanyLegalForm
+doc	BT-34	seller.endpoint	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:URIUniversalCommunication/ram:URIID	cac:AccountingSupplierParty/cac:Party/cbc:EndpointID
+doc	BT-34-1	seller.endpoint_scheme	BWL|BAS|EN|EXT|XR	opt_attr(schemeID)	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:URIUniversalCommunication/ram:URIID	cac:AccountingSupplierParty/cac:Party/cbc:EndpointID
+doc	BT-35	seller.address.line1	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:PostalTradeAddress/ram:LineOne	cac:AccountingSupplierParty/cac:Party/cac:PostalAddress/cbc:StreetName
+doc	BT-36	seller.address.line2	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:PostalTradeAddress/ram:LineTwo	cac:AccountingSupplierParty/cac:Party/cac:PostalAddress/cbc:AdditionalStreetName
+doc	BT-162	seller.address.line3	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:PostalTradeAddress/ram:LineThree	cac:AccountingSupplierParty/cac:Party/cac:PostalAddress/cac:AddressLine/cbc:Line
+doc	BT-37	seller.address.city	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:PostalTradeAddress/ram:CityName	cac:AccountingSupplierParty/cac:Party/cac:PostalAddress/cbc:CityName
+doc	BT-38	seller.address.postcode	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:PostalTradeAddress/ram:PostcodeCode	cac:AccountingSupplierParty/cac:Party/cac:PostalAddress/cbc:PostalZone
+doc	BT-39	seller.address.subdivision	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:PostalTradeAddress/ram:CountrySubDivisionName	cac:AccountingSupplierParty/cac:Party/cac:PostalAddress/cbc:CountrySubentity
+doc	BT-40	seller.address.country	ALL	str	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:PostalTradeAddress/ram:CountryID	cac:AccountingSupplierParty/cac:Party/cac:PostalAddress/cac:Country/cbc:IdentificationCode
+doc	BT-41	seller.contact_name	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:DefinedTradeContact/ram:PersonName	cac:AccountingSupplierParty/cac:Party/cac:Contact/cbc:Name
+doc	BT-42	seller.contact_phone	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:DefinedTradeContact/ram:TelephoneUniversalCommunication/ram:CompleteNumber	cac:AccountingSupplierParty/cac:Party/cac:Contact/cbc:Telephone
+doc	BT-43	seller.contact_email	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:DefinedTradeContact/ram:EmailURIUniversalCommunication/ram:URIID	cac:AccountingSupplierParty/cac:Party/cac:Contact/cbc:ElectronicMail
+
+# --- Buyer (BG-7, BG-8, BG-9) ---
+doc	BT-44	buyer.name	ALL	str	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:Name	cac:AccountingCustomerParty/cac:Party/cac:PartyLegalEntity/cbc:RegistrationName
+doc	BT-45	buyer.trading_name	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:SpecifiedLegalOrganization/ram:TradingBusinessName	cac:AccountingCustomerParty/cac:Party/cac:PartyName/cbc:Name
+doc	BT-47	buyer.legal_id	ALL	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:SpecifiedLegalOrganization/ram:ID	cac:AccountingCustomerParty/cac:Party/cac:PartyLegalEntity/cbc:CompanyID
+doc	BT-47-1	buyer.legal_id_scheme	ALL	opt_attr(schemeID)	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:SpecifiedLegalOrganization/ram:ID	cac:AccountingCustomerParty/cac:Party/cac:PartyLegalEntity/cbc:CompanyID
+doc	BT-48	buyer.vat_id	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:SpecifiedTaxRegistration/ram:ID[@schemeID=VA]	cac:AccountingCustomerParty/cac:Party/cac:PartyTaxScheme[cac:TaxScheme/cbc:ID=VAT]/cbc:CompanyID
+doc	BT-49	buyer.endpoint	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:URIUniversalCommunication/ram:URIID	cac:AccountingCustomerParty/cac:Party/cbc:EndpointID
+doc	BT-49-1	buyer.endpoint_scheme	BWL|BAS|EN|EXT|XR	opt_attr(schemeID)	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:URIUniversalCommunication/ram:URIID	cac:AccountingCustomerParty/cac:Party/cbc:EndpointID
+doc	BT-50	buyer.address.line1	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:PostalTradeAddress/ram:LineOne	cac:AccountingCustomerParty/cac:Party/cac:PostalAddress/cbc:StreetName
+doc	BT-51	buyer.address.line2	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:PostalTradeAddress/ram:LineTwo	cac:AccountingCustomerParty/cac:Party/cac:PostalAddress/cbc:AdditionalStreetName
+doc	BT-163	buyer.address.line3	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:PostalTradeAddress/ram:LineThree	cac:AccountingCustomerParty/cac:Party/cac:PostalAddress/cac:AddressLine/cbc:Line
+doc	BT-52	buyer.address.city	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:PostalTradeAddress/ram:CityName	cac:AccountingCustomerParty/cac:Party/cac:PostalAddress/cbc:CityName
+doc	BT-53	buyer.address.postcode	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:PostalTradeAddress/ram:PostcodeCode	cac:AccountingCustomerParty/cac:Party/cac:PostalAddress/cbc:PostalZone
+doc	BT-54	buyer.address.subdivision	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:PostalTradeAddress/ram:CountrySubDivisionName	cac:AccountingCustomerParty/cac:Party/cac:PostalAddress/cbc:CountrySubentity
+doc	BT-55	buyer.address.country	BWL|BAS|EN|EXT|XR	str	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:PostalTradeAddress/ram:CountryID	cac:AccountingCustomerParty/cac:Party/cac:PostalAddress/cac:Country/cbc:IdentificationCode
+doc	BT-56	buyer.contact_name	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:DefinedTradeContact/ram:PersonName	cac:AccountingCustomerParty/cac:Party/cac:Contact/cbc:Name
+doc	BT-57	buyer.contact_phone	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:DefinedTradeContact/ram:TelephoneUniversalCommunication/ram:CompleteNumber	cac:AccountingCustomerParty/cac:Party/cac:Contact/cbc:Telephone
+doc	BT-58	buyer.contact_email	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:DefinedTradeContact/ram:EmailURIUniversalCommunication/ram:URIID	cac:AccountingCustomerParty/cac:Party/cac:Contact/cbc:ElectronicMail
+
+# --- Payee (BG-10) ---
+doc	BT-59	payee.name	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:PayeeTradeParty/ram:Name	cac:PayeeParty/cac:PartyName/cbc:Name
+doc	BT-61	payee.legal_id	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:PayeeTradeParty/ram:SpecifiedLegalOrganization/ram:ID	cac:PayeeParty/cac:PartyLegalEntity/cbc:CompanyID
+doc	BT-61-1	payee.legal_id_scheme	BWL|BAS|EN|EXT|XR	opt_attr(schemeID)	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:PayeeTradeParty/ram:SpecifiedLegalOrganization/ram:ID	cac:PayeeParty/cac:PartyLegalEntity/cbc:CompanyID
+
+# --- Seller Tax Representative (BG-11, BG-12) ---
+doc	BT-62	tax_rep.name	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTaxRepresentativeTradeParty/ram:Name	cac:TaxRepresentativeParty/cac:PartyName/cbc:Name
+doc	BT-63	tax_rep.vat_id	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTaxRepresentativeTradeParty/ram:SpecifiedTaxRegistration/ram:ID[@schemeID=VA]	cac:TaxRepresentativeParty/cac:PartyTaxScheme[cac:TaxScheme/cbc:ID=VAT]/cbc:CompanyID
+doc	BT-64	tax_rep.address.line1	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTaxRepresentativeTradeParty/ram:PostalTradeAddress/ram:LineOne	cac:TaxRepresentativeParty/cac:PostalAddress/cbc:StreetName
+doc	BT-65	tax_rep.address.line2	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTaxRepresentativeTradeParty/ram:PostalTradeAddress/ram:LineTwo	cac:TaxRepresentativeParty/cac:PostalAddress/cbc:AdditionalStreetName
+doc	BT-164	tax_rep.address.line3	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTaxRepresentativeTradeParty/ram:PostalTradeAddress/ram:LineThree	cac:TaxRepresentativeParty/cac:PostalAddress/cac:AddressLine/cbc:Line
+doc	BT-66	tax_rep.address.city	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTaxRepresentativeTradeParty/ram:PostalTradeAddress/ram:CityName	cac:TaxRepresentativeParty/cac:PostalAddress/cbc:CityName
+doc	BT-67	tax_rep.address.postcode	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTaxRepresentativeTradeParty/ram:PostalTradeAddress/ram:PostcodeCode	cac:TaxRepresentativeParty/cac:PostalAddress/cbc:PostalZone
+doc	BT-68	tax_rep.address.subdivision	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTaxRepresentativeTradeParty/ram:PostalTradeAddress/ram:CountrySubDivisionName	cac:TaxRepresentativeParty/cac:PostalAddress/cbc:CountrySubentity
+doc	BT-69	tax_rep.address.country	BWL|BAS|EN|EXT|XR	str	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTaxRepresentativeTradeParty/ram:PostalTradeAddress/ram:CountryID	cac:TaxRepresentativeParty/cac:PostalAddress/cac:Country/cbc:IdentificationCode
+
+# --- Delivery Information (BG-13, BG-15) ---
+doc	BT-70	delivery.name	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:Name	cac:Delivery/cac:DeliveryParty/cac:PartyName/cbc:Name
+doc	BT-72	delivery_date	BWL|BAS|EN|EXT|XR	opt_date	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ActualDeliverySupplyChainEvent/ram:OccurrenceDateTime/udt:DateTimeString[@format=102]	cac:Delivery/cbc:ActualDeliveryDate
+doc	BT-75	delivery.address.line1	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:PostalTradeAddress/ram:LineOne	cac:Delivery/cac:DeliveryLocation/cac:Address/cbc:StreetName
+doc	BT-76	delivery.address.line2	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:PostalTradeAddress/ram:LineTwo	cac:Delivery/cac:DeliveryLocation/cac:Address/cbc:AdditionalStreetName
+doc	BT-165	delivery.address.line3	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:PostalTradeAddress/ram:LineThree	cac:Delivery/cac:DeliveryLocation/cac:Address/cac:AddressLine/cbc:Line
+doc	BT-77	delivery.address.city	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:PostalTradeAddress/ram:CityName	cac:Delivery/cac:DeliveryLocation/cac:Address/cbc:CityName
+doc	BT-78	delivery.address.postcode	BWL|BAS|EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:PostalTradeAddress/ram:PostcodeCode	cac:Delivery/cac:DeliveryLocation/cac:Address/cbc:PostalZone
+doc	BT-79	delivery.address.subdivision	EN|EXT|XR	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:PostalTradeAddress/ram:CountrySubDivisionName	cac:Delivery/cac:DeliveryLocation/cac:Address/cbc:CountrySubentity
+doc	BT-80	delivery.address.country	BWL|BAS|EN|EXT|XR	str	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:PostalTradeAddress/ram:CountryID	cac:Delivery/cac:DeliveryLocation/cac:Address/cac:Country/cbc:IdentificationCode
+
+# --- Monetary Totals (BG-22) ---
+doc	BT-106	totals.line_total	BWL|BAS|EN|EXT|XR	dec_cur	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:LineTotalAmount	cac:LegalMonetaryTotal/cbc:LineExtensionAmount
+doc	BT-107	totals.allowance_total	BWL|BAS|EN|EXT|XR	opt_dec_cur	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:AllowanceTotalAmount	cac:LegalMonetaryTotal/cbc:AllowanceTotalAmount
+doc	BT-108	totals.charge_total	BWL|BAS|EN|EXT|XR	opt_dec_cur	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:ChargeTotalAmount	cac:LegalMonetaryTotal/cbc:ChargeTotalAmount
+doc	BT-109	totals.tax_basis_total	ALL	dec_cur	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:TaxBasisTotalAmount	cac:LegalMonetaryTotal/cbc:TaxExclusiveAmount
+doc	BT-112	totals.grand_total	ALL	dec_cur	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:GrandTotalAmount	cac:LegalMonetaryTotal/cbc:TaxInclusiveAmount
+doc	BT-113	totals.prepaid_total	BWL|BAS|EN|EXT|XR	opt_dec_cur	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:TotalPrepaidAmount	cac:LegalMonetaryTotal/cbc:PrepaidAmount
+doc	BT-114	totals.rounding_amount	EN|EXT|XR	opt_dec_cur	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:RoundingAmount	cac:LegalMonetaryTotal/cbc:PayableRoundingAmount
+doc	BT-115	totals.due_payable	ALL	dec_cur	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:DuePayableAmount	cac:LegalMonetaryTotal/cbc:PayableAmount
+
+# --- Preceding Invoice Reference (BG-3) ---
+preceding	BT-25	id	BWL|BAS|EN|EXT|XR	str	ram:IssuerAssignedID	cac:InvoiceDocumentReference/cbc:ID
+preceding	BT-26	issue_date	BWL|BAS|EN|EXT|XR	opt_date	ram:FormattedIssueDateTime/qdt:DateTimeString[@format=102]	cac:InvoiceDocumentReference/cbc:IssueDate
+
+# --- Additional Supporting Documents (BG-24) ---
+attachment	BT-122	id	EN|EXT|XR	str	ram:IssuerAssignedID	cbc:ID
+attachment	BT-123	description	EN|EXT|XR	opt	ram:Name	cbc:DocumentDescription
+attachment	BT-124	uri	EN|EXT|XR	opt	ram:URIID	cac:Attachment/cac:ExternalReference/cbc:URI
+attachment	BT-125	data_base64	EN|EXT|XR	opt	ram:AttachmentBinaryObject	cac:Attachment/cbc:EmbeddedDocumentBinaryObject
+attachment	BT-125-1	mime_code	EN|EXT|XR	opt_attr(mimeCode)	ram:AttachmentBinaryObject	cac:Attachment/cbc:EmbeddedDocumentBinaryObject
+attachment	BT-125-2	filename	EN|EXT|XR	opt_attr(filename)	ram:AttachmentBinaryObject	cac:Attachment/cbc:EmbeddedDocumentBinaryObject
+
+# --- Payment Means (BG-16..BG-19) ---
+payment	BT-81	type_code	BWL|BAS|EN|EXT|XR	str	ram:TypeCode	cbc:PaymentMeansCode
+payment	BT-82	text	EN|EXT|XR	opt	ram:Information	cbc:PaymentMeansCode@name
+payment	BT-84	iban	BWL|BAS|EN|EXT|XR	opt	ram:PayeePartyCreditorFinancialAccount/ram:IBANID	cac:PayeeFinancialAccount/cbc:ID
+payment	BT-85	account_name	EN|EXT|XR	opt	ram:PayeePartyCreditorFinancialAccount/ram:AccountName	cac:PayeeFinancialAccount/cbc:Name
+payment	BT-86	bic	EN|EXT|XR	opt	ram:PayeeSpecifiedCreditorFinancialInstitution/ram:BICID	cac:PayeeFinancialAccount/cac:FinancialInstitutionBranch/cbc:ID
+payment	BT-87	card_pan	EN|EXT|XR	opt	ram:ApplicableTradeSettlementFinancialCard/ram:ID	cac:CardAccount/cbc:PrimaryAccountNumberID
+payment	BT-88	card_holder	EN|EXT|XR	opt	ram:ApplicableTradeSettlementFinancialCard/ram:CardholderName	cac:CardAccount/cbc:HolderName
+payment	BT-91	debited_iban	BWL|BAS|EN|EXT|XR	opt	ram:PayerPartyDebtorFinancialAccount/ram:IBANID	cac:PaymentMandate/cac:PayerFinancialAccount/cbc:ID
+
+# --- VAT Breakdown (BG-23) ---
+tax	BT-116	taxable_amount	BWL|BAS|EN|EXT|XR	dec_cur	ram:BasisAmount	cbc:TaxableAmount
+tax	BT-117	tax_amount	BWL|BAS|EN|EXT|XR	dec_cur	ram:CalculatedAmount	cbc:TaxAmount
+tax	BT-118	category	BWL|BAS|EN|EXT|XR	str	ram:CategoryCode	cac:TaxCategory/cbc:ID
+tax	BT-119	rate	BWL|BAS|EN|EXT|XR	opt_dec	ram:RateApplicablePercent	cac:TaxCategory/cbc:Percent
+tax	BT-120	exemption_reason	BWL|BAS|EN|EXT|XR	opt	ram:ExemptionReason	cac:TaxCategory/cbc:TaxExemptionReason
+tax	BT-121	exemption_code	BWL|BAS|EN|EXT|XR	opt	ram:ExemptionReasonCode	cac:TaxCategory/cbc:TaxExemptionReasonCode
+
+# --- Document Allowances & Charges (BG-20, BG-21) ---
+allowance	BT-92	amount	BWL|BAS|EN|EXT|XR	dec_cur	ram:ActualAmount	cbc:Amount
+allowance	BT-93	base_amount	BWL|BAS|EN|EXT|XR	opt_dec_cur	ram:BasisAmount	cbc:BaseAmount
+allowance	BT-94	percent	BWL|BAS|EN|EXT|XR	opt_dec	ram:CalculationPercent	cbc:MultiplierFactorNumeric
+allowance	BT-95	tax_category	BWL|BAS|EN|EXT|XR	str	ram:CategoryTradeTax/ram:CategoryCode	cac:TaxCategory/cbc:ID
+allowance	BT-96	tax_rate	BWL|BAS|EN|EXT|XR	opt_dec	ram:CategoryTradeTax/ram:RateApplicablePercent	cac:TaxCategory/cbc:Percent
+allowance	BT-97	reason	BWL|BAS|EN|EXT|XR	opt	ram:Reason	cbc:AllowanceChargeReason
+allowance	BT-98	reason_code	BWL|BAS|EN|EXT|XR	opt	ram:ReasonCode	cbc:AllowanceChargeReasonCode
+
+# --- Invoice Line (BG-25..BG-32) ---
+line	BT-126	id	BAS|EN|EXT|XR	str	ram:AssociatedDocumentLineDocument/ram:LineID	cbc:ID
+line	BT-127	note	BAS|EN|EXT|XR	opt	ram:AssociatedDocumentLineDocument/ram:IncludedNote/ram:Content	cbc:Note
+line	BT-128	invoiced_object_id	EN|EXT|XR	opt	ram:SpecifiedLineTradeSettlement/ram:AdditionalReferencedDocument[ram:TypeCode=130]/ram:IssuerAssignedID	cac:DocumentReference[cbc:DocumentTypeCode=130]/cbc:ID
+line	BT-128-1	invoiced_object_scheme	EN|EXT|XR	opt	ram:SpecifiedLineTradeSettlement/ram:AdditionalReferencedDocument[ram:TypeCode=130]/ram:ReferenceTypeCode	cac:DocumentReference[cbc:DocumentTypeCode=130]/cbc:ID@schemeID
+line	BT-129	quantity	BAS|EN|EXT|XR	dec	ram:SpecifiedLineTradeDelivery/ram:BilledQuantity	cbc:InvoicedQuantity|cbc:CreditedQuantity
+line	BT-130	unit_code	BAS|EN|EXT|XR	attr(unitCode)	ram:SpecifiedLineTradeDelivery/ram:BilledQuantity	cbc:InvoicedQuantity|cbc:CreditedQuantity
+line	BT-131	net_amount	BAS|EN|EXT|XR	dec_cur	ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount	cbc:LineExtensionAmount
+line	BT-132	order_line_ref	EN|EXT|XR	opt	ram:SpecifiedLineTradeAgreement/ram:BuyerOrderReferencedDocument/ram:LineID	cac:OrderLineReference/cbc:LineID
+line	BT-133	accounting_ref	EN|EXT|XR	opt	ram:SpecifiedLineTradeSettlement/ram:ReceivableSpecifiedTradeAccountingAccount/ram:ID	cbc:AccountingCost
+line	BT-134	period_start	BAS|EN|EXT|XR	opt_date	ram:SpecifiedLineTradeSettlement/ram:BillingSpecifiedPeriod/ram:StartDateTime/udt:DateTimeString[@format=102]	cac:InvoicePeriod/cbc:StartDate
+line	BT-135	period_end	BAS|EN|EXT|XR	opt_date	ram:SpecifiedLineTradeSettlement/ram:BillingSpecifiedPeriod/ram:EndDateTime/udt:DateTimeString[@format=102]	cac:InvoicePeriod/cbc:EndDate
+line	BT-146	net_price	BAS|EN|EXT|XR	dec_cur	ram:SpecifiedLineTradeAgreement/ram:NetPriceProductTradePrice/ram:ChargeAmount	cac:Price/cbc:PriceAmount
+line	BT-147	price_discount	BAS|EN|EXT|XR	opt_dec_cur	ram:SpecifiedLineTradeAgreement/ram:GrossPriceProductTradePrice/ram:AppliedTradeAllowanceCharge[ram:ChargeIndicator/udt:Indicator=false]/ram:ActualAmount	cac:Price/cac:AllowanceCharge[cbc:ChargeIndicator=false]/cbc:Amount
+line	BT-148	gross_price	BAS|EN|EXT|XR	opt_dec_cur	ram:SpecifiedLineTradeAgreement/ram:GrossPriceProductTradePrice/ram:ChargeAmount	cac:Price/cac:AllowanceCharge[cbc:ChargeIndicator=false]/cbc:BaseAmount
+line	BT-149	base_quantity	BAS|EN|EXT|XR	opt_dec	ram:SpecifiedLineTradeAgreement/ram:NetPriceProductTradePrice/ram:BasisQuantity	cac:Price/cbc:BaseQuantity
+line	BT-150	base_quantity_unit	BAS|EN|EXT|XR	opt_attr(unitCode)	ram:SpecifiedLineTradeAgreement/ram:NetPriceProductTradePrice/ram:BasisQuantity	cac:Price/cbc:BaseQuantity
+line	BT-151	tax_category	BAS|EN|EXT|XR	str	ram:SpecifiedLineTradeSettlement/ram:ApplicableTradeTax/ram:CategoryCode	cac:Item/cac:ClassifiedTaxCategory/cbc:ID
+line	BT-152	tax_rate	BAS|EN|EXT|XR	opt_dec	ram:SpecifiedLineTradeSettlement/ram:ApplicableTradeTax/ram:RateApplicablePercent	cac:Item/cac:ClassifiedTaxCategory/cbc:Percent
+line	BT-153	item_name	BAS|EN|EXT|XR	str	ram:SpecifiedTradeProduct/ram:Name	cac:Item/cbc:Name
+line	BT-154	item_description	EN|EXT|XR	opt	ram:SpecifiedTradeProduct/ram:Description	cac:Item/cbc:Description
+line	BT-155	seller_item_id	EN|EXT|XR	opt	ram:SpecifiedTradeProduct/ram:SellerAssignedID	cac:Item/cac:SellersItemIdentification/cbc:ID
+line	BT-156	buyer_item_id	EN|EXT|XR	opt	ram:SpecifiedTradeProduct/ram:BuyerAssignedID	cac:Item/cac:BuyersItemIdentification/cbc:ID
+line	BT-157	standard_item_id	BAS|EN|EXT|XR	opt	ram:SpecifiedTradeProduct/ram:GlobalID	cac:Item/cac:StandardItemIdentification/cbc:ID
+line	BT-157-1	standard_item_scheme	BAS|EN|EXT|XR	opt_attr(schemeID)	ram:SpecifiedTradeProduct/ram:GlobalID	cac:Item/cac:StandardItemIdentification/cbc:ID
+line	BT-159	origin_country	EN|EXT|XR	opt	ram:SpecifiedTradeProduct/ram:OriginTradeCountry/ram:ID	cac:Item/cac:OriginCountry/cbc:IdentificationCode
+
+# --- Line Allowances & Charges (BG-27, BG-28) ---
+line_allowance	BT-136	amount	BAS|EN|EXT|XR	dec_cur	ram:ActualAmount	cbc:Amount
+line_allowance	BT-137	base_amount	EN|EXT|XR	opt_dec_cur	ram:BasisAmount	cbc:BaseAmount
+line_allowance	BT-138	percent	EN|EXT|XR	opt_dec	ram:CalculationPercent	cbc:MultiplierFactorNumeric
+line_allowance	BT-139	reason	BAS|EN|EXT|XR	opt	ram:Reason	cbc:AllowanceChargeReason
+line_allowance	BT-140	reason_code	BAS|EN|EXT|XR	opt	ram:ReasonCode	cbc:AllowanceChargeReasonCode
+
+# --- Item Classifications (BT-158) & Attributes (BG-32) ---
+classification	BT-158	code	EN|EXT|XR	str	ram:ClassCode	cbc:ItemClassificationCode
+classification	BT-158-1	scheme	EN|EXT|XR	opt_attr(listID)	ram:ClassCode	cbc:ItemClassificationCode
+classification	BT-158-2	version	EN|EXT|XR	opt_attr(listVersionID)	ram:ClassCode	cbc:ItemClassificationCode
+item_attr	BT-160	name	EN|EXT|XR	str	ram:Description	cbc:Name
+item_attr	BT-161	value	EN|EXT|XR	str	ram:Value	cbc:Value

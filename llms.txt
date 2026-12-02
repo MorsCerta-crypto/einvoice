@@ -1,0 +1,20 @@
+# einvoice
+
+> Minimal, spec-driven pure-Rust library for ZUGFeRD & XRechnung (EN 16931) e-invoices: read, write, convert (CII <-> UBL), embed/extract ZUGFeRD PDF/A-3, and validate directly against unmodified official ISO Schematron rules.
+
+## Core Design
+- **Single Source of Truth**: `specs/fields.tsv` declares each EN 16931 Business Term (`BT-*`) once with profile bitflags (`MIN|BWL|BAS|EN|EXT|XR`), value kind, CII path, and UBL path.
+- **Compile-Time Codegen**: `build.rs` compiles `specs/fields.tsv` into static type-checked read/write dispatchers (`FIELD_SPECS`, `read_*`, `write_*`).
+- **Zero Hand-Coded Business Rules**: `src/validate.rs` executes the unmodified official CEN EN 16931 & KoSIT XRechnung 3.0.2 `.sch` files directly in pure Rust using `xee-xpath` (XPath 2.0/3.1), including automatic `let`-inlining of `<xsl:function>` helpers (`u:slack`, `xr:checkIBAN`, `u:decimalOrZero`).
+- **Differential Oracle Eval**: `tests/parity.rs` proves exact rule-ID parity against KoSIT Validator v1.6.3 (Java stays strictly in `eval/`, never in the library).
+
+## Files
+- `src/lib.rs`: 5-function public API (`read`, `write`, `convert`, `embed_pdf`, `validate`).
+- `src/model.rs`: Canonical EN 16931 structs (`Invoice`, `Party`, `Line`, `TaxBreakdown`, `AllowanceCharge`, `PaymentMeans`, `Profile`, `Format`) + `Invoice::recalculate()`.
+- `src/codec.rs`: Generic bidirectional XML lens engine (`roxmltree` read + `XmlNode`/`quick-xml` write + canonical XSD element ordering).
+- `src/validate.rs`: Pure-Rust ISO Schematron parser & `xee-xpath` executor with thread-local compiled query cache.
+- `src/pdf.rs`: Pure-Rust ZUGFeRD/Factur-X PDF/A-3 hybrid extract, embed (`/AF`, `/EmbeddedFiles`, Factur-X XMP), and carrier validation via `lopdf`.
+- `specs/fields.tsv`: Declarative BT mapping table.
+- `specs/schematron/`: Unmodified official `.sch` files (EN 16931 CII/UBL + XRechnung 3.0.2 CII/UBL/common).
+- `tests/parity.rs`: Differential oracle, CII<->UBL round-trip, mutation, scratch-build, and hybrid-PDF tests.
+- `eval/fetch_oracle.sh`: Downloads KoSIT Validator + official testsuites.

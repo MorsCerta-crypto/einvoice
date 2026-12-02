@@ -1,0 +1,14 @@
+[package]
+name = "einvoice"
+version = "0.1.0"
+edition = "2024"
+description = "Concise, spec-driven Rust library for ZUGFeRD and XRechnung (EN 16931) e-invoices."
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+quick-xml = "0.42"
+roxmltree = "0.21"
+rust_decimal = "1.43"
+xee-xpath = "0.1.5"
+xot = "0.31"
+lopdf = "0.47"
