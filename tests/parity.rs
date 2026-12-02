@@ -16,7 +16,7 @@ fn has_docker_oracle() -> bool { Command::new("docker").args(["image", "inspect"
 
 /// Builds a `Command` targeting either local Java/veraPDF or the `einvoice-oracle` Docker image.
 fn oracle_cmd(program: &str) -> Option<Command> {
-    if program == "java" && has_local_java() { return Some(Command::new("java")); }
+    if matches!(program, "java" | "sh") && has_local_java() { return Some(Command::new(program)); }
     if program == "verapdf" && Command::new("verapdf").arg("--version").output().is_ok_and(|o| o.status.success()) { return Some(Command::new("verapdf")); }
     if has_docker_oracle() {
         let cwd = std::env::current_dir().expect("cwd");
@@ -234,7 +234,10 @@ fn test_zugferd_all_5_profiles_mustang_and_verapdf() {
         let stdout = String::from_utf8_lossy(&out.stdout);
         println!("\n=== VERAPDF PDF/A-3b RESULTS ===\n{stdout}");
         assert!(out.status.success(), "veraPDF failed:\n{stdout}\n{}", String::from_utf8_lossy(&out.stderr));
-        for (slug, _) in &pdf_paths { assert!(stdout.contains(&format!("PASS")) && !stdout.contains("FAIL"), "veraPDF violation for {slug}: {stdout}"); }
+        for (slug, _) in &pdf_paths {
+            let line_ok = stdout.lines().any(|l| l.starts_with("PASS ") && l.contains(&format!("zugferd_{slug}.pdf")));
+            assert!(line_ok && !stdout.contains("FAIL "), "veraPDF violation for {slug}: {stdout}");
+        }
     }
 
     // 2. Mustang CLI check: all 5 hybrid PDFs pass both <pdf> and <xml> validation

@@ -365,8 +365,14 @@ fn ctx_hash(namespaces: &[(String, String)], vars: &Variables) -> u64 {
 /// Normalizes `xee-xpath` 0.1.5 edge cases (`normalize-space()` -> `normalize-space(.)`, multi-node predicate) and inlines `<xsl:function>` calls.
 fn prepare_xpath(xpath: &str, fns: &[XslFn]) -> String {
     let mut s = xpath.replace("normalize-space()", "normalize-space(.)").replace("[cac:TaxSubtotal]", "[exists(cac:TaxSubtotal)]");
-    while let Some(pos) = s.find("document('") {
-        if let Some(end) = s[pos + 10..].find("_codedb.xml')") { s.replace_range(pos..pos + 10 + end + 13, "$__codedb"); } else { break; }
+    let mut i = 0;
+    while let Some(rel) = s[i..].find("document('") {
+        let pos = i + rel;
+        let Some(close) = s[pos + 10..].find("')") else { break };
+        if s[pos + 10..pos + 10 + close].ends_with("_codedb.xml") {
+            s.replace_range(pos..pos + 10 + close + 2, "$__codedb");
+            i = pos + 9;
+        } else { i = pos + 10 + close + 2; }
     }
     inline_fn_calls(&s, fns, 3)
 }
