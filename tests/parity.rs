@@ -364,6 +364,7 @@ fn test_xsd_structural_mutations_vs_kosit() {
                 &ubl, "<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>", "<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode><cbc:BogusElement>x</cbc:BogusElement>",
             ), false, "XSD-UNEXPECTED",
         ), ("ubl_invalid_date", mutate(&ubl, "<cbc:IssueDate>2016-04-04</cbc:IssueDate>", "<cbc:IssueDate>2026-13-45</cbc:IssueDate>"), false, "XSD-TYPE"),
+        ("ubl_utf8_date", mutate(&ubl, "<cbc:IssueDate>2016-04-04</cbc:IssueDate>", "<cbc:IssueDate>2026-01-äöü</cbc:IssueDate>"), false, "XSD-TYPE"),
         ("ubl_non_leap_date", mutate(&ubl, "<cbc:IssueDate>2016-04-04</cbc:IssueDate>", "<cbc:IssueDate>2026-02-29</cbc:IssueDate>"), false, "XSD-TYPE"), (
             "cii_invalid_decimal", mutate(&cii, "<ram:LineTotalAmount>314.86</ram:LineTotalAmount>", "<ram:LineTotalAmount>abc</ram:LineTotalAmount>"), false,
             "XSD-TYPE",

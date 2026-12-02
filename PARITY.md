@@ -30,5 +30,5 @@ Command: `cargo test --locked --release --test parity -- --nocapture`
 
 | Suite / Category | Cases | `einvoice::validate()` (`XSD-*`) | KoSIT `val-xsd` | Parity |
 | :--- | ---: | :---: | :---: | :---: |
-| Valid Baselines + Targeted XSD Mutations (swapped tags, unknown elements, invalid `xs:date`/`xs:decimal`/`xs:base64Binary`, missing required element/attr, unknown attr) | 15 | 2 valid / 13 rejected (`Severity::Fatal`) | 2 valid / 13 rejected | **15/15 (100%)** |
+| Valid Baselines + Targeted XSD Mutations (swapped tags, unknown elements, invalid `xs:date`/`xs:decimal`/`xs:base64Binary`, missing required element/attr, unknown attr) | 16 | 2 valid / 14 rejected (`Severity::Fatal`) | 2 valid / 14 rejected | **16/16 (100%)** |
 | Factur-X Profile XSD Enforcement (`MINIMUM` rejects `IncludedNote`) | 1 | **1/1 rejected** (`XSD-UNEXPECTED`) | — | — |

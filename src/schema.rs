@@ -193,6 +193,7 @@ fn strip_tz(s: &str) -> (&str, bool) {
 }
 
 fn valid_date(s: &str, allow_tz: bool) -> bool {
+    if !s.is_ascii() { return false; }
     let (body, tz_ok) = if allow_tz { strip_tz(s) } else { (s, true) };
     if !tz_ok { return false; }
     let body = body.strip_prefix('-').unwrap_or(body);
@@ -208,6 +209,7 @@ fn valid_date(s: &str, allow_tz: bool) -> bool {
 }
 
 fn valid_time(s: &str) -> bool {
+    if !s.is_ascii() { return false; }
     let (body, tz_ok) = strip_tz(s);
     if !tz_ok { return false; }
     let (hms, frac) = body.split_once('.').map_or((body, None), |(a, b)| (a, Some(b)));
