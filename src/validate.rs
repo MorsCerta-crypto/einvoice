@@ -1,4 +1,4 @@
-use crate::{codec::{self, Syntax}, model::Profile, pdf};
+use crate::{codec::{self, Syntax}, model::Profile, pdf, schema};
 use std::{collections::{HashMap, HashSet}, sync::OnceLock};
 use xee_xpath::{Documents, Item, Queries, Query, Sequence, context::{StaticContextBuilder, Variables}};
 use xot::xmlname::{NameStrInfo, OwnedName};
@@ -61,6 +61,8 @@ pub fn validate_bytes(data: &[u8]) -> Result<ValidationReport, String> {
     let syn = codec::detect_syntax(&xml)?;
     let inv = codec::read_xml(&xml)?;
     let profile = Profile::from_urn(&inv.profile_id);
+
+    if !schema::validate_xml(&xml, profile, &mut report)? { return Ok(report); }
 
     match (syn, profile) {
         (Syntax::Cii, Profile::XRechnung) => {

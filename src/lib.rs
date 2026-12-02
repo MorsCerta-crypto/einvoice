@@ -11,6 +11,7 @@
 pub mod codec;
 pub mod model;
 pub mod pdf;
+pub mod schema;
 pub mod validate;
 
 pub use codec::{FIELD_SPECS, FieldSpec, Syntax};

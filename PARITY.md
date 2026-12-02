@@ -25,3 +25,10 @@ Command: `cargo test --locked --release --test parity -- --nocapture`
 | Official FeRD ZUGFeRD Corpus (`0. MINIMUM` .. `4. EXTENDED`) | 57 | **57/57** (21,321 assertions, 0 eval errors) | — | — | **57/57 (100%)** |
 | Generated Hybrid PDFs (`MINIMUM`, `BASIC WL`, `BASIC`, `EN 16931`, `EXTENDED` incl. Sub-Items) | 5 | **5/5 PASS** | **5/5 PASS (0 violations)** | **5/5 PASS (`<pdf>` & `<xml>`)** | **5/5 (100%)** |
 | Negative ZUGFeRD Mutations (invalid `codedb` country + forbidden `MINIMUM` `<report>` attribute) | 2 | **2/2 rejected** | — | — | — |
+
+## Pure-Rust XSD Structural Validation (`src/schema.rs` vs KoSIT `val-xsd`)
+
+| Suite / Category | Cases | `einvoice::validate()` (`XSD-*`) | KoSIT `val-xsd` | Parity |
+| :--- | ---: | :---: | :---: | :---: |
+| Valid Baselines + Targeted XSD Mutations (swapped tags, unknown elements, invalid `xs:date`/`xs:decimal`/`xs:base64Binary`, missing required element/attr, unknown attr) | 15 | 2 valid / 13 rejected (`Severity::Fatal`) | 2 valid / 13 rejected | **15/15 (100%)** |
+| Factur-X Profile XSD Enforcement (`MINIMUM` rejects `IncludedNote`) | 1 | **1/1 rejected** (`XSD-UNEXPECTED`) | — | — |

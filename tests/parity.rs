@@ -333,6 +333,88 @@ fn test_ferd_official_zugferd_corpus_parity() {
     assert!(failures.is_empty(), "{} FeRD ZUGFeRD parity failures out of {}", failures.len(), zf_xmls.len());
 }
 
+#[test]
+fn test_xsd_structural_mutations_vs_kosit() {
+    let cii = fs::read_to_string(CII_SAMPLE).unwrap();
+    let ubl = fs::read_to_string("eval/corpora/xrechnung-testsuite/src/test/business-cases/standard/01.01a-INVOICE_ubl.xml").unwrap();
+    let cii_att = fs::read_to_string("eval/corpora/xrechnung-testsuite/src/test/business-cases/standard/02.03a-INVOICE_uncefact.xml").unwrap();
+    let tmp_dir = eval_tmp_dir("xsd_mutations");
+    let mutate = |src: &str, from: &str, to: &str| -> String {
+        assert!(src.contains(from), "mutation target not found: {from}");
+        src.replacen(from, to, 1)
+    };
+
+    // (label, xml, expected_xsd_ok, expected_prefix)
+    let cases: Vec<(&str, String, bool, &str)> = vec![
+        ("cii_valid", cii.clone(), true, ""), ("ubl_valid", ubl.clone(), true, ""), (
+            "cii_swapped_tags", mutate(
+                &cii, "<ram:ID>123456XX</ram:ID>\n        <ram:TypeCode>380</ram:TypeCode>",
+                "<ram:TypeCode>380</ram:TypeCode>\n        <ram:ID>123456XX</ram:ID>",
+            ), false, "XSD-",
+        ), (
+            "ubl_swapped_tags", mutate(
+                &ubl, "<cbc:IssueDate>2016-04-04</cbc:IssueDate>\n    <cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>",
+                "<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>\n    <cbc:IssueDate>2016-04-04</cbc:IssueDate>",
+            ), false, "XSD-",
+        ), (
+            "cii_unknown_elem", mutate(&cii, "<ram:TypeCode>380</ram:TypeCode>", "<ram:TypeCode>380</ram:TypeCode><ram:UnknownTag>boom</ram:UnknownTag>"),
+            false, "XSD-UNEXPECTED",
+        ), (
+            "ubl_unknown_elem", mutate(
+                &ubl, "<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>", "<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode><cbc:BogusElement>x</cbc:BogusElement>",
+            ), false, "XSD-UNEXPECTED",
+        ), ("ubl_invalid_date", mutate(&ubl, "<cbc:IssueDate>2016-04-04</cbc:IssueDate>", "<cbc:IssueDate>2026-13-45</cbc:IssueDate>"), false, "XSD-TYPE"),
+        ("ubl_non_leap_date", mutate(&ubl, "<cbc:IssueDate>2016-04-04</cbc:IssueDate>", "<cbc:IssueDate>2026-02-29</cbc:IssueDate>"), false, "XSD-TYPE"), (
+            "cii_invalid_decimal", mutate(&cii, "<ram:LineTotalAmount>314.86</ram:LineTotalAmount>", "<ram:LineTotalAmount>abc</ram:LineTotalAmount>"), false,
+            "XSD-TYPE",
+        ), (
+            "ubl_invalid_decimal",
+            mutate(&ubl, "<cbc:PayableAmount currencyID=\"EUR\">336.9</cbc:PayableAmount>", "<cbc:PayableAmount currencyID=\"EUR\">336,9</cbc:PayableAmount>"),
+            false, "XSD-TYPE",
+        ),
+        ("cii_invalid_base64", mutate(&cii_att, "filename=\"01_15_Anhang_01.pdf\">JVBERi0", "filename=\"01_15_Anhang_01.pdf\">!!!bad!!!"), false, "XSD-TYPE"),
+        ("cii_missing_required", mutate(&cii, "<ram:ApplicableHeaderTradeDelivery/>", ""), false, "XSD-OCCURS"),
+        ("ubl_missing_required", mutate(&ubl, "<cbc:IssueDate>2016-04-04</cbc:IssueDate>", ""), false, "XSD-OCCURS"),
+        ("ubl_missing_req_attr", mutate(&ubl, "<cbc:PayableAmount currencyID=\"EUR\">", "<cbc:PayableAmount>"), false, "XSD-ATTR"),
+        ("cii_unknown_attr", mutate(&cii, "<ram:ID>123456XX</ram:ID>", "<ram:ID bogus=\"1\">123456XX</ram:ID>"), false, "XSD-ATTR"),
+    ];
+
+    let mut staged = Vec::new();
+    for (label, xml, _, _) in &cases {
+        let p = tmp_dir.join(format!("{label}.xml"));
+        fs::write(&p, xml).unwrap();
+        staged.push((*label, p));
+    }
+    let kosit = run_kosit_batch("eval/oracle/xr-config/scenarios.xml", "eval/oracle/xr-config", &staged);
+
+    for (idx, (label, xml, expect_ok, expect_prefix)) in cases.iter().enumerate() {
+        let rep = einvoice::validate(xml.as_bytes()).unwrap_or_else(|e| panic!("[{label}] err: {e}"));
+        let rust_xsd_ok = !rep.findings.iter().any(|f| f.id.starts_with("XSD-"));
+        assert_eq!(rust_xsd_ok, *expect_ok, "[{label}] rust XSD expected {expect_ok}, findings: {:?}", rep.findings);
+        if !expect_prefix.is_empty() {
+            assert!(
+                rep.findings.iter().any(|f| f.id.starts_with(expect_prefix) && f.severity == einvoice::Severity::Fatal),
+                "[{label}] expected fatal `{expect_prefix}*`, got: {:?}", rep.findings
+            );
+        }
+        if let Some(ref k_all) = kosit {
+            let (_, kr) = &k_all[idx];
+            assert_eq!(
+                rust_xsd_ok, kr.schema_ok, "[{label}] KoSIT val-xsd mismatch: rust_xsd_ok={rust_xsd_ok} kosit_schema_ok={} err={}", kr.schema_ok, kr.xsd_err
+            );
+        }
+    }
+
+    // Profile-specific Factur-X XSD rejection: IncludedNote is forbidden in MINIMUM
+    let min_xml = einvoice::write(&build_scratch_invoice(), Format::Zugferd(Profile::Minimum)).unwrap();
+    let min_with_note =
+        min_xml.replacen("</rsm:ExchangedDocument>", "<ram:IncludedNote><ram:Content>nope</ram:Content></ram:IncludedNote></rsm:ExchangedDocument>", 1);
+    let rep_min = einvoice::validate(min_with_note.as_bytes()).unwrap();
+    assert!(rep_min.findings.iter().any(|f| f.id == "XSD-UNEXPECTED"), "MINIMUM XSD must reject IncludedNote: {:?}", rep_min.findings);
+
+    let _ = fs::remove_dir_all(&tmp_dir);
+}
+
 fn collect_xmls(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).unwrap().flatten() {
         let p = entry.path();
