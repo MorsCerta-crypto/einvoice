@@ -184,3 +184,48 @@ classification	BT-158-1	scheme	EN|EXT|XR	opt_attr(listID)	ram:ClassCode	cbc:Item
 classification	BT-158-2	version	EN|EXT|XR	opt_attr(listVersionID)	ram:ClassCode	cbc:ItemClassificationCode
 item_attr	BT-160	name	EN|EXT|XR	str	ram:Description	cbc:Name
 item_attr	BT-161	value	EN|EXT|XR	str	ram:Value	cbc:Value
+
+# --- ZUGFeRD EXTENDED Document Fields (BT-X-*) ---
+doc_ext	BT-X-1	test_indicator	EXT	opt	rsm:ExchangedDocumentContext/ram:TestIndicator/udt:Indicator	-
+doc_ext	BT-X-2	doc_name	EXT	opt	rsm:ExchangedDocument/ram:Name	-
+doc_ext	BT-X-3	language_id	EXT	opt	rsm:ExchangedDocument/ram:LanguageID	-
+doc_ext	BT-X-64	order_date	EXT	opt_date	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerOrderReferencedDocument/ram:FormattedIssueDateTime/qdt:DateTimeString[@format=102]	-
+doc_ext	BT-X-65	sales_order_date	EXT	opt_date	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerOrderReferencedDocument/ram:FormattedIssueDateTime/qdt:DateTimeString[@format=102]	-
+doc_ext	BT-X-66	contract_date	EXT	opt_date	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:ContractReferencedDocument/ram:FormattedIssueDateTime/qdt:DateTimeString[@format=102]	-
+doc_ext	BT-X-92	delivery_note_ref	EXT	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:DeliveryNoteReferencedDocument/ram:IssuerAssignedID	-
+doc_ext	BT-X-93	delivery_note_date	EXT	opt_date	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:DeliveryNoteReferencedDocument/ram:FormattedIssueDateTime/qdt:DateTimeString[@format=102]	-
+doc_ext	BT-X-94	despatch_date	EXT	opt_date	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:DespatchAdviceReferencedDocument/ram:FormattedIssueDateTime/qdt:DateTimeString[@format=102]	-
+doc_ext	BT-X-95	receipt_date	EXT	opt_date	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ReceivingAdviceReferencedDocument/ram:FormattedIssueDateTime/qdt:DateTimeString[@format=102]	-
+doc_ext	BT-X-145	incoterms_code	EXT	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:ApplicableTradeDeliveryTerms/ram:DeliveryTypeCode	-
+doc_ext	BT-X-204	exchange_source_currency	EXT	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:TaxApplicableTradeCurrencyExchange/ram:SourceCurrencyCode	-
+doc_ext	BT-X-205	exchange_target_currency	EXT	opt	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:TaxApplicableTradeCurrencyExchange/ram:TargetCurrencyCode	-
+doc_ext	BT-X-206	exchange_rate	EXT	opt_dec	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:TaxApplicableTradeCurrencyExchange/ram:ConversionRate	-
+doc_ext	BT-X-207	exchange_rate_date	EXT	opt_date	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:TaxApplicableTradeCurrencyExchange/ram:ConversionRateDateTime/udt:DateTimeString[@format=102]	-
+doc_ext	BT-X-271	discount_basis_date	EXT	opt_date	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradePaymentTerms/ram:ApplicableTradePaymentDiscountTerms/ram:BasisDateTime/udt:DateTimeString[@format=102]	-
+doc_ext	BT-X-272	discount_period_measure	EXT	opt_dec	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradePaymentTerms/ram:ApplicableTradePaymentDiscountTerms/ram:BasisPeriodMeasure	-
+doc_ext	BT-X-272-1	discount_period_unit	EXT	opt_attr(unitCode)	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradePaymentTerms/ram:ApplicableTradePaymentDiscountTerms/ram:BasisPeriodMeasure	-
+doc_ext	BT-X-273	discount_basis_amount	EXT	opt_dec_cur	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradePaymentTerms/ram:ApplicableTradePaymentDiscountTerms/ram:BasisAmount	-
+doc_ext	BT-X-274	discount_percent	EXT	opt_dec	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradePaymentTerms/ram:ApplicableTradePaymentDiscountTerms/ram:CalculationPercent	-
+doc_ext	BT-X-275	discount_amount	EXT	opt_dec_cur	rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradePaymentTerms/ram:ApplicableTradePaymentDiscountTerms/ram:ActualDiscountAmount	-
+
+# --- ZUGFeRD EXTENDED Line Fields (incl. ZUGFeRD 2.4/2.5 Sub-Items) ---
+line_ext	BT-X-304	parent_line_id	EXT	opt	ram:AssociatedDocumentLineDocument/ram:ParentLineID	-
+line_ext	BT-X-7	line_status_code	EXT	opt	ram:AssociatedDocumentLineDocument/ram:LineStatusCode	-
+line_ext	BT-X-8	line_status_reason_code	EXT	opt	ram:AssociatedDocumentLineDocument/ram:LineStatusReasonCode	-
+line_ext	BT-X-310	order_ref	EXT	opt	ram:SpecifiedLineTradeAgreement/ram:BuyerOrderReferencedDocument/ram:IssuerAssignedID	-
+line_ext	BT-X-311	order_date	EXT	opt_date	ram:SpecifiedLineTradeAgreement/ram:BuyerOrderReferencedDocument/ram:FormattedIssueDateTime/qdt:DateTimeString[@format=102]	-
+line_ext	BT-X-309	quotation_ref	EXT	opt	ram:SpecifiedLineTradeAgreement/ram:QuotationReferencedDocument/ram:IssuerAssignedID	-
+line_ext	BT-X-309-1	quotation_line_ref	EXT	opt	ram:SpecifiedLineTradeAgreement/ram:QuotationReferencedDocument/ram:LineID	-
+line_ext	BT-X-96	delivery_note_ref	EXT	opt	ram:SpecifiedLineTradeDelivery/ram:DeliveryNoteReferencedDocument/ram:IssuerAssignedID	-
+line_ext	BT-X-97	delivery_note_line_ref	EXT	opt	ram:SpecifiedLineTradeDelivery/ram:DeliveryNoteReferencedDocument/ram:LineID	-
+line_ext	BT-X-98	delivery_note_date	EXT	opt_date	ram:SpecifiedLineTradeDelivery/ram:DeliveryNoteReferencedDocument/ram:FormattedIssueDateTime/qdt:DateTimeString[@format=102]	-
+line_ext	BT-X-99	despatch_ref	EXT	opt	ram:SpecifiedLineTradeDelivery/ram:DespatchAdviceReferencedDocument/ram:IssuerAssignedID	-
+line_ext	BT-X-100	despatch_date	EXT	opt_date	ram:SpecifiedLineTradeDelivery/ram:DespatchAdviceReferencedDocument/ram:FormattedIssueDateTime/qdt:DateTimeString[@format=102]	-
+line_ext	BT-X-46	package_quantity	EXT	opt_dec	ram:SpecifiedLineTradeDelivery/ram:PackageQuantity	-
+line_ext	BT-X-46-1	package_unit_code	EXT	opt_attr(unitCode)	ram:SpecifiedLineTradeDelivery/ram:PackageQuantity	-
+line_ext	BT-X-45	charge_free_quantity	EXT	opt_dec	ram:SpecifiedLineTradeDelivery/ram:ChargeFreeQuantity	-
+line_ext	BT-X-45-1	charge_free_unit_code	EXT	opt_attr(unitCode)	ram:SpecifiedLineTradeDelivery/ram:ChargeFreeQuantity	-
+line_ext	BT-X-307	serial_id	EXT	opt	ram:SpecifiedTradeProduct/ram:IndividualTradeProductInstance/ram:SupplierAssignedSerialID	-
+line_ext	BT-X-316	total_allowance_charge	EXT	opt_dec_cur	ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeSettlementLineMonetarySummation/ram:TotalAllowanceChargeAmount	-
+line_ext	BT-X-95-1	tax_exemption_reason	EXT	opt	ram:SpecifiedLineTradeSettlement/ram:ApplicableTradeTax/ram:ExemptionReason	-
+line_ext	BT-X-95-2	tax_exemption_code	EXT	opt	ram:SpecifiedLineTradeSettlement/ram:ApplicableTradeTax/ram:ExemptionReasonCode	-

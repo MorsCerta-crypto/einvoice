@@ -12,9 +12,7 @@ include!(concat!(env!("OUT_DIR"), "/fields_gen.rs"));
 pub fn detect_syntax(xml: &str) -> Result<Syntax, String> {
     let doc = roxmltree::Document::parse(xml).map_err(|e| format!("XML parse error: {e}"))?;
     match doc.root_element().tag_name().name() {
-        "CrossIndustryInvoice" => Ok(Syntax::Cii),
-        "Invoice" | "CreditNote" => Ok(Syntax::Ubl),
-        other => Err(format!("Unsupported XML root element: <{other}>")),
+        "CrossIndustryInvoice" => Ok(Syntax::Cii), "Invoice" | "CreditNote" => Ok(Syntax::Ubl), other => Err(format!("Unsupported XML root element: <{other}>"))
     }
 }
 
@@ -23,18 +21,18 @@ pub fn read_xml(xml: &str) -> Result<Invoice, String> {
     let doc = roxmltree::Document::parse(xml).map_err(|e| format!("XML parse error: {e}"))?;
     let root = doc.root_element();
     let syn = match root.tag_name().name() {
-        "CrossIndustryInvoice" => Syntax::Cii,
-        "Invoice" | "CreditNote" => Syntax::Ubl,
-        other => return Err(format!("Unsupported XML root element: <{other}>")),
+        "CrossIndustryInvoice" => Syntax::Cii, "Invoice" | "CreditNote" => Syntax::Ubl, other => return Err(format!("Unsupported XML root element: <{other}>"))
     };
 
     let mut inv = Invoice::default();
     read_doc(root, syn, &mut inv);
-
-    match syn {
-        Syntax::Cii => read_cii_groups(root, &mut inv),
-        Syntax::Ubl => read_ubl_groups(root, &mut inv),
+    if syn == Syntax::Cii {
+        let mut dext = ExtendedDoc::default();
+        read_doc_ext(root, syn, &mut dext);
+        if dext != ExtendedDoc::default() { inv.ext = Some(Box::new(dext)); }
     }
+
+    match syn { Syntax::Cii => read_cii_groups(root, &mut inv), Syntax::Ubl => read_ubl_groups(root, &mut inv) }
 
     Ok(inv)
 }
@@ -42,9 +40,7 @@ pub fn read_xml(xml: &str) -> Result<Invoice, String> {
 fn read_cii_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
     if let Some(ed) = child(root, "ExchangedDocument") {
         for n in children(ed, "IncludedNote") {
-            if let Some(content) = get_text(n, "ram:Content") {
-                inv.notes.push(Note { subject_code: get_text(n, "ram:SubjectCode"), content });
-            }
+            if let Some(content) = get_text(n, "ram:Content") { inv.notes.push(Note { subject_code: get_text(n, "ram:SubjectCode"), content }); }
         }
     }
     let Some(tx) = child(root, "SupplyChainTradeTransaction") else { return };
@@ -53,6 +49,9 @@ fn read_cii_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
     for li in children(tx, "IncludedSupplyChainTradeLineItem") {
         let mut line = Line::default();
         read_line(li, Syntax::Cii, &mut line);
+        let mut lext = ExtendedLine::default();
+        read_line_ext(li, Syntax::Cii, &mut lext);
+        if lext != ExtendedLine::default() { line.ext = Some(Box::new(lext)); }
         // Fallback base_quantity on GrossPriceProductTradePrice if absent on NetPrice
         if line.base_quantity.is_none() {
             line.base_quantity = get_dec(li, "ram:SpecifiedLineTradeAgreement/ram:GrossPriceProductTradePrice/ram:BasisQuantity");
@@ -117,9 +116,7 @@ fn read_cii_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
             inv.payments.push(p);
         }
         for tt in children(st, "ApplicableTradeTax") {
-            if inv.tax_point_date.is_none() {
-                inv.tax_point_date = get_text(tt, "ram:TaxPointDate/udt:DateString").map(|d| norm_date(&d));
-            }
+            if inv.tax_point_date.is_none() { inv.tax_point_date = get_text(tt, "ram:TaxPointDate/udt:DateString").map(|d| norm_date(&d)); }
             let mut t = TaxBreakdown::default();
             read_tax(tt, Syntax::Cii, &mut t);
             inv.taxes.push(t);
@@ -139,11 +136,8 @@ fn read_cii_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
             for tta in children(sum, "TaxTotalAmount") {
                 let Ok(val) = text_of(tta).parse::<Decimal>() else { continue };
                 let cid = tta.attribute("currencyID").map(str::trim);
-                if inv.tax_currency.as_deref().is_some() && cid == inv.tax_currency.as_deref() {
-                    inv.totals.tax_total_accounting = Some(val);
-                } else {
-                    inv.totals.tax_total = Some(val);
-                }
+                if inv.tax_currency.as_deref().is_some() && cid == inv.tax_currency.as_deref() { inv.totals.tax_total_accounting = Some(val); }
+                else { inv.totals.tax_total = Some(val); }
             }
         }
     }
@@ -175,11 +169,8 @@ fn read_ubl_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
             if let Some(id_node) = child(pi, "ID") {
                 let val = text_of(id_node);
                 let scheme = id_node.attribute("schemeID").map(|s| s.trim().to_string());
-                if scheme.as_deref() == Some("SEPA") {
-                    inv.creditor_ref_id = Some(val);
-                } else if !val.is_empty() {
-                    inv.seller.ids.push(IdWithScheme { value: val, scheme });
-                }
+                if scheme.as_deref() == Some("SEPA") { inv.creditor_ref_id = Some(val); }
+                else if !val.is_empty() { inv.seller.ids.push(IdWithScheme { value: val, scheme }); }
             }
         }
     }
@@ -197,9 +188,8 @@ fn read_ubl_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
             if let Some(id_node) = child(pi, "ID") {
                 let val = text_of(id_node);
                 let scheme = id_node.attribute("schemeID").map(|s| s.trim().to_string());
-                if scheme.as_deref() == Some("SEPA") {
-                    if inv.creditor_ref_id.is_none() { inv.creditor_ref_id = Some(val); }
-                } else if !val.is_empty() {
+                if scheme.as_deref() == Some("SEPA") { if inv.creditor_ref_id.is_none() { inv.creditor_ref_id = Some(val); } }
+                else if !val.is_empty() {
                     inv.payee.id = Some(val);
                     inv.payee.id_scheme = scheme;
                 }
@@ -230,9 +220,7 @@ fn read_ubl_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
                 let cid = ta.attribute("currencyID").map(str::trim);
                 if !has_subs && inv.tax_currency.as_deref().is_some() && cid == inv.tax_currency.as_deref() {
                     inv.totals.tax_total_accounting = Some(val);
-                } else {
-                    inv.totals.tax_total = Some(val);
-                }
+                } else { inv.totals.tax_total = Some(val); }
             }
         }
         for sub in children(tt, "TaxSubtotal") {
@@ -275,15 +263,10 @@ fn read_ubl_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
 }
 
 fn read_cii_party_ids(party: roxmltree::Node<'_, '_>, out: &mut Vec<IdWithScheme>) {
-    for n in children(party, "ID") {
-        let v = text_of(n);
-        if !v.is_empty() { out.push(IdWithScheme { value: v, scheme: None }); }
-    }
+    for n in children(party, "ID") { let v = text_of(n); if !v.is_empty() { out.push(IdWithScheme { value: v, scheme: None }); } }
     for n in children(party, "GlobalID") {
         let v = text_of(n);
-        if !v.is_empty() {
-            out.push(IdWithScheme { value: v, scheme: n.attribute("schemeID").map(|s| s.trim().to_string()) });
-        }
+        if !v.is_empty() { out.push(IdWithScheme { value: v, scheme: n.attribute("schemeID").map(|s| s.trim().to_string()) }); }
     }
 }
 
@@ -292,19 +275,13 @@ fn read_cii_single_id(party: roxmltree::Node<'_, '_>) -> (Option<String>, Option
         let v = text_of(n);
         if !v.is_empty() { return (Some(v), n.attribute("schemeID").map(|s| s.trim().to_string())); }
     }
-    if let Some(n) = child(party, "ID") {
-        let v = text_of(n);
-        if !v.is_empty() { return (Some(v), None); }
-    }
+    if let Some(n) = child(party, "ID") { let v = text_of(n); if !v.is_empty() { return (Some(v), None); } }
     (None, None)
 }
 
 /// Write a canonical `Invoice` into CII or UBL XML using `specs/fields.tsv` + XSD ordering.
 pub fn write_xml(inv: &Invoice, format: Format) -> Result<String, String> {
-    let syn = match format {
-        Format::XRechnungCii | Format::Zugferd(_) => Syntax::Cii,
-        Format::XRechnungUbl | Format::En16931Ubl => Syntax::Ubl,
-    };
+    let syn = match format { Format::XRechnungCii | Format::Zugferd(_) => Syntax::Cii, Format::XRechnungUbl | Format::En16931Ubl => Syntax::Ubl };
     let profile = format.profile();
     let mask = profile.mask();
     let cur = if inv.currency.is_empty() { "EUR" } else { inv.currency.as_str() };
@@ -336,11 +313,9 @@ pub fn write_xml(inv: &Invoice, format: Format) -> Result<String, String> {
     };
     root.is_credit_note = is_cn;
 
-    match syn {
-        Syntax::Cii => write_cii_groups(&effective, cur, mask, &mut root),
-        Syntax::Ubl => write_ubl_groups(&effective, cur, mask, is_cn, &mut root),
-    }
+    match syn { Syntax::Cii => write_cii_groups(&effective, cur, mask, &mut root), Syntax::Ubl => write_ubl_groups(&effective, cur, mask, is_cn, &mut root) }
     write_doc(&effective, syn, cur, mask, &mut root);
+    if let Some(ext) = &effective.ext { write_doc_ext(ext, syn, cur, mask, &mut root); }
 
     root.sort_xsd();
     let mut w = Writer::new_with_indent(Cursor::new(Vec::new()), b' ', 2);
@@ -353,6 +328,7 @@ fn write_cii_groups(inv: &Invoice, cur: &str, mask: u8, root: &mut XmlNode) {
     let syn = Syntax::Cii;
     let non_min = (mask & !Profile::Minimum.mask()) != 0;
     let has_lines = (mask & (Profile::Basic.mask() | Profile::En16931.mask() | Profile::Extended.mask() | Profile::XRechnung.mask())) != 0;
+    let has_en = (mask & (Profile::En16931.mask() | Profile::Extended.mask() | Profile::XRechnung.mask())) != 0;
 
     // CII XSD requires ApplicableHeaderTradeDelivery even if empty
     root.ensure_path("rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery");
@@ -373,7 +349,8 @@ fn write_cii_groups(inv: &Invoice, cur: &str, mask: u8, root: &mut XmlNode) {
             let mut ln = XmlNode::new("ram:IncludedSupplyChainTradeLineItem");
             write_line(line, syn, cur, mask, &mut ln);
             ln.set_text("ram:SpecifiedLineTradeSettlement/ram:ApplicableTradeTax/ram:TypeCode", "VAT", None, syn);
-            if !line.classifications.is_empty() || !line.attributes.is_empty() {
+            if let Some(ext) = &line.ext { write_line_ext(ext, syn, cur, mask, &mut ln); }
+            if has_en && (!line.classifications.is_empty() || !line.attributes.is_empty()) {
                 let prod = ln.ensure_path("ram:SpecifiedTradeProduct");
                 for c in &line.classifications {
                     let mut cn = XmlNode::new("ram:DesignatedProductClassification");
@@ -410,14 +387,14 @@ fn write_cii_groups(inv: &Invoice, cur: &str, mask: u8, root: &mut XmlNode) {
             let bp = ag.ensure_path("ram:BuyerTradeParty");
             write_cii_party_ids(&inv.buyer.ids, bp);
         }
-        for att in &inv.attachments {
-            let mut n = XmlNode::new("ram:AdditionalReferencedDocument");
-            n.set_text("ram:TypeCode", "916", None, syn);
-            write_attachment(att, syn, cur, mask, &mut n);
-            ag.children.push(n);
-        }
-        if inv.project_ref.is_some() {
-            ag.set_text("ram:SpecifiedProcuringProject/ram:Name", "Project reference", None, syn);
+        if has_en {
+            for att in &inv.attachments {
+                let mut n = XmlNode::new("ram:AdditionalReferencedDocument");
+                n.set_text("ram:TypeCode", "916", None, syn);
+                write_attachment(att, syn, cur, mask, &mut n);
+                ag.children.push(n);
+            }
+            if inv.project_ref.is_some() { ag.set_text("ram:SpecifiedProcuringProject/ram:Name", "Project reference", None, syn); }
         }
         if let Some(loc_id) = &inv.delivery.location_id {
             let ship = root.ensure_path("rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty");
@@ -481,18 +458,11 @@ fn write_cii_groups(inv: &Invoice, cur: &str, mask: u8, root: &mut XmlNode) {
 
 fn write_ubl_groups(inv: &Invoice, cur: &str, mask: u8, is_cn: bool, root: &mut XmlNode) {
     let syn = Syntax::Ubl;
-    if inv.sales_order_ref.is_some() && inv.order_ref.is_none() {
-        root.set_text("cac:OrderReference/cbc:ID", "NA", None, syn);
-    }
-    if let Some(tpd) = &inv.tax_point_date {
-        root.set_text("cbc:TaxPointDate", &fmt_date(tpd, syn), None, syn);
-    }
+    if inv.sales_order_ref.is_some() && inv.order_ref.is_none() { root.set_text("cac:OrderReference/cbc:ID", "NA", None, syn); }
+    if let Some(tpd) = &inv.tax_point_date { root.set_text("cbc:TaxPointDate", &fmt_date(tpd, syn), None, syn); }
     for note in &inv.notes {
         let mut n = XmlNode::new("cbc:Note");
-        n.text = Some(match &note.subject_code {
-            Some(c) => format!("#{c}#{}", note.content),
-            None => note.content.clone(),
-        });
+        n.text = Some(match &note.subject_code { Some(c) => format!("#{c}#{}", note.content), None => note.content.clone() });
         root.children.push(n);
     }
     for prec in &inv.preceding_invoices {
@@ -509,18 +479,12 @@ fn write_ubl_groups(inv: &Invoice, cur: &str, mask: u8, is_cn: bool, root: &mut 
     // Seller & Buyer PartyIdentifications + BT-90 SEPA CreditorReferenceID
     if !inv.seller.ids.is_empty() || inv.creditor_ref_id.is_some() {
         let sp = root.ensure_path("cac:AccountingSupplierParty/cac:Party");
-        for id in &inv.seller.ids {
-            sp.children.push(make_ubl_party_id(&id.value, id.scheme.as_deref()));
-        }
-        if let Some(cid) = &inv.creditor_ref_id {
-            sp.children.push(make_ubl_party_id(cid, Some("SEPA")));
-        }
+        for id in &inv.seller.ids { sp.children.push(make_ubl_party_id(&id.value, id.scheme.as_deref())); }
+        if let Some(cid) = &inv.creditor_ref_id { sp.children.push(make_ubl_party_id(cid, Some("SEPA"))); }
     }
     if !inv.buyer.ids.is_empty() {
         let bp = root.ensure_path("cac:AccountingCustomerParty/cac:Party");
-        for id in &inv.buyer.ids {
-            bp.children.push(make_ubl_party_id(&id.value, id.scheme.as_deref()));
-        }
+        for id in &inv.buyer.ids { bp.children.push(make_ubl_party_id(&id.value, id.scheme.as_deref())); }
     }
     if let Some(pid) = &inv.payee.id {
         let pp = root.ensure_path("cac:PayeeParty");
@@ -541,12 +505,8 @@ fn write_ubl_groups(inv: &Invoice, cur: &str, mask: u8, is_cn: bool, root: &mut 
             let net = pm.card_network.as_deref().unwrap_or("mapped-from-cii");
             n.set_text("cac:CardAccount/cbc:NetworkID", net, None, syn);
         }
-        if idx == 0 {
-            if let Some(rem) = &inv.remittance_info { n.set_text("cbc:PaymentID", rem, None, syn); }
-        }
-        if idx == dd_idx {
-            if let Some(mid) = &inv.mandate_id { n.set_text("cac:PaymentMandate/cbc:ID", mid, None, syn); }
-        }
+        if idx == 0 { if let Some(rem) = &inv.remittance_info { n.set_text("cbc:PaymentID", rem, None, syn); } }
+        if idx == dd_idx { if let Some(mid) = &inv.mandate_id { n.set_text("cac:PaymentMandate/cbc:ID", mid, None, syn); } }
         root.children.push(n);
     }
 
@@ -561,9 +521,7 @@ fn write_ubl_groups(inv: &Invoice, cur: &str, mask: u8, is_cn: bool, root: &mut 
     // BT-110 + BG-23 TaxTotal (document currency) + optional BT-111 TaxTotal (accounting currency)
     if inv.totals.tax_total.is_some() || !inv.taxes.is_empty() {
         let mut tt = XmlNode::new("cac:TaxTotal");
-        if let Some(val) = inv.totals.tax_total {
-            tt.set_text("cbc:TaxAmount", &fmt_dec(val), Some(cur), syn);
-        }
+        if let Some(val) = inv.totals.tax_total { tt.set_text("cbc:TaxAmount", &fmt_dec(val), Some(cur), syn); }
         for tax in &inv.taxes {
             let mut sub = XmlNode::new("cac:TaxSubtotal");
             write_tax(tax, syn, cur, mask, &mut sub);
@@ -611,18 +569,10 @@ fn write_ubl_groups(inv: &Invoice, cur: &str, mask: u8, is_cn: bool, root: &mut 
     }
 }
 
-fn write_cii_party_ids(ids: &[IdWithScheme], party: &mut XmlNode) {
-    for id in ids {
-        write_cii_single_id(&id.value, id.scheme.as_deref(), party);
-    }
-}
+fn write_cii_party_ids(ids: &[IdWithScheme], party: &mut XmlNode) { for id in ids { write_cii_single_id(&id.value, id.scheme.as_deref(), party); } }
 
 fn write_cii_single_id(value: &str, scheme: Option<&str>, party: &mut XmlNode) {
-    let mut n = if let Some(sc) = scheme {
-        XmlNode::with_attrs("ram:GlobalID", vec![("schemeID", sc)])
-    } else {
-        XmlNode::new("ram:ID")
-    };
+    let mut n = if let Some(sc) = scheme { XmlNode::with_attrs("ram:GlobalID", vec![("schemeID", sc)]) } else { XmlNode::new("ram:ID") };
     n.text = Some(value.to_string());
     party.children.push(n);
 }
@@ -654,7 +604,10 @@ fn split_segments(path: &str) -> Vec<&str> {
         match b {
             b'[' => depth += 1,
             b']' => depth = depth.saturating_sub(1),
-            b'/' if depth == 0 => { out.push(&path[start..i]); start = i + 1; }
+            b'/' if depth == 0 => {
+                out.push(&path[start..i]);
+                start = i + 1;
+            }
             _ => {}
         }
     }
@@ -684,30 +637,17 @@ fn eval_node<'a, 'd>(root: roxmltree::Node<'a, 'd>, path: &str) -> Option<roxmlt
 }
 
 fn strip_tail_attr(path: &str) -> (&str, Option<&str>) {
-    if let Some(pos) = path.rfind('@') {
-        if !path[pos..].contains(']') && !path[pos..].contains('/') {
-            return (&path[..pos], Some(&path[pos + 1..]));
-        }
-    }
+    if let Some(pos) = path.rfind('@') { if !path[pos..].contains(']') && !path[pos..].contains('/') { return (&path[..pos], Some(&path[pos + 1..])); } }
     (path, None)
 }
 
-fn split_pred(seg: &str) -> (&str, Option<&str>) {
-    match seg.split_once('[') {
-        Some((tag, rest)) => (tag, rest.strip_suffix(']')),
-        None => (seg, None),
-    }
-}
+fn split_pred(seg: &str) -> (&str, Option<&str>) { match seg.split_once('[') { Some((tag, rest)) => (tag, rest.strip_suffix(']')), None => (seg, None) } }
 
 fn matches_pred(node: roxmltree::Node<'_, '_>, pred: &str) -> bool {
     let Some((lhs, rhs)) = pred.split_once('=') else { return true; };
-    if let Some(attr) = lhs.strip_prefix('@') {
-        node.attribute(attr).is_some_and(|v| v.trim() == rhs)
-    } else if let (p, Some(attr)) = strip_tail_attr(lhs) {
-        eval_node(node, p).and_then(|c| c.attribute(attr)).is_some_and(|v| v.trim() == rhs)
-    } else {
-        eval_node(node, lhs).is_some_and(|c| text_of(c) == rhs)
-    }
+    if let Some(attr) = lhs.strip_prefix('@') { node.attribute(attr).is_some_and(|v| v.trim() == rhs) }
+    else if let (p, Some(attr)) = strip_tail_attr(lhs) { eval_node(node, p).and_then(|c| c.attribute(attr)).is_some_and(|v| v.trim() == rhs) }
+    else { eval_node(node, lhs).is_some_and(|c| text_of(c) == rhs) }
 }
 
 fn get_text(root: roxmltree::Node<'_, '_>, path: &str) -> Option<String> {
@@ -718,44 +658,28 @@ fn get_text(root: roxmltree::Node<'_, '_>, path: &str) -> Option<String> {
 }
 
 fn get_raw_text(root: roxmltree::Node<'_, '_>, path: &str) -> Option<String> {
-    eval_node(root, path)
-        .and_then(|n| n.text())
-        .map(str::to_string)
-        .filter(|s| !s.trim().is_empty())
+    eval_node(root, path).and_then(|n| n.text()).map(str::to_string).filter(|s| !s.trim().is_empty())
 }
 
 fn get_attr(root: roxmltree::Node<'_, '_>, path: &str, attr: &str) -> Option<String> {
     eval_node(root, path).and_then(|n| n.attribute(attr)).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-fn get_dec(root: roxmltree::Node<'_, '_>, path: &str) -> Option<Decimal> {
-    get_text(root, path).and_then(|s| s.parse::<Decimal>().ok())
-}
+fn get_dec(root: roxmltree::Node<'_, '_>, path: &str) -> Option<Decimal> { get_text(root, path).and_then(|s| s.parse::<Decimal>().ok()) }
 
 fn norm_date(s: &str) -> String {
     let s = s.trim();
-    if s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit()) {
-        format!("{}-{}-{}", &s[0..4], &s[4..6], &s[6..8])
-    } else {
-        s.to_string()
-    }
+    if s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit()) { format!("{}-{}-{}", &s[0..4], &s[4..6], &s[6..8]) } else { s.to_string() }
 }
 
-fn fmt_date(s: &str, syn: Syntax) -> String {
-    match syn {
-        Syntax::Cii => s.replace('-', ""),
-        Syntax::Ubl => norm_date(s),
-    }
-}
+fn fmt_date(s: &str, syn: Syntax) -> String { match syn { Syntax::Cii => s.replace('-', ""), Syntax::Ubl => norm_date(s) } }
 
 fn fmt_dec(d: Decimal) -> String { d.normalize().to_string() }
 
 fn parse_ubl_note(s: &str) -> (Option<String>, String) {
     if let Some(rest) = s.strip_prefix('#') {
         if let Some((code, body)) = rest.split_once('#') {
-            if !code.is_empty() && code.len() <= 5 && code.chars().all(|c| c.is_ascii_alphanumeric()) {
-                return (Some(code.to_string()), body.to_string());
-            }
+            if !code.is_empty() && code.len() <= 5 && code.chars().all(|c| c.is_ascii_alphanumeric()) { return (Some(code.to_string()), body.to_string()); }
         }
     }
     (None, s.to_string())
@@ -764,13 +688,7 @@ fn parse_ubl_note(s: &str) -> (Option<String>, String) {
 // --- Declarative Path Writer (`XmlNode` + Canonical XSD Order) ---
 
 #[derive(Debug, Default)]
-pub struct XmlNode {
-    pub tag: String,
-    pub attrs: Vec<(String, String)>,
-    pub text: Option<String>,
-    pub children: Vec<XmlNode>,
-    pub is_credit_note: bool,
-}
+pub struct XmlNode { pub tag: String, pub attrs: Vec<(String, String)>, pub text: Option<String>, pub children: Vec<XmlNode>, pub is_credit_note: bool }
 
 impl XmlNode {
     pub fn new(tag: &str) -> Self { Self { tag: tag.to_string(), ..Default::default() } }
@@ -808,52 +726,34 @@ impl XmlNode {
 
     fn matches_pred(&self, pred: &str) -> bool {
         let Some((lhs, rhs)) = pred.split_once('=') else { return true; };
-        if let Some(attr) = lhs.strip_prefix('@') {
-            self.attrs.iter().any(|(k, v)| k == attr && v == rhs)
-        } else if let (p, Some(attr)) = strip_tail_attr(lhs) {
+        if let Some(attr) = lhs.strip_prefix('@') { self.attrs.iter().any(|(k, v)| k == attr && v == rhs) }
+        else if let (p, Some(attr)) = strip_tail_attr(lhs) {
             let mut cur = self;
-            for seg in split_segments(p) {
-                match cur.children.iter().find(|c| c.tag == seg) {
-                    Some(c) => cur = c,
-                    None => return false,
-                }
-            }
+            for seg in split_segments(p) { match cur.children.iter().find(|c| c.tag == seg) { Some(c) => cur = c, None => return false } }
             cur.attrs.iter().any(|(k, v)| k == attr && v == rhs)
         } else {
             let mut cur = self;
-            for seg in split_segments(lhs) {
-                match cur.children.iter().find(|c| c.tag == seg) {
-                    Some(c) => cur = c,
-                    None => return false,
-                }
-            }
+            for seg in split_segments(lhs) { match cur.children.iter().find(|c| c.tag == seg) { Some(c) => cur = c, None => return false } }
             cur.text.as_deref() == Some(rhs)
         }
     }
 
     fn apply_pred(&mut self, pred: &str) {
         let Some((lhs, rhs)) = pred.split_once('=') else { return; };
-        if let Some(attr) = lhs.strip_prefix('@') {
-            self.set_own_attr(attr, rhs);
-        } else if let (p, Some(attr)) = strip_tail_attr(lhs) {
-            self.ensure_path(p).set_own_attr(attr, rhs);
-        } else {
+        if let Some(attr) = lhs.strip_prefix('@') { self.set_own_attr(attr, rhs); }
+        else if let (p, Some(attr)) = strip_tail_attr(lhs) { self.ensure_path(p).set_own_attr(attr, rhs); } else {
             let leaf = self.ensure_path(lhs);
             leaf.text = Some(rhs.to_string());
         }
     }
 
     fn set_own_attr(&mut self, k: &str, v: &str) {
-        if let Some((_, val)) = self.attrs.iter_mut().find(|(ak, _)| ak == k) { *val = v.into(); }
-        else { self.attrs.push((k.into(), v.into())); }
+        if let Some((_, val)) = self.attrs.iter_mut().find(|(ak, _)| ak == k) { *val = v.into(); } else { self.attrs.push((k.into(), v.into())); }
     }
 
     pub fn set_text(&mut self, path: &str, val: &str, cur: Option<&str>, _syn: Syntax) {
         let path = self.pick_alt(path).to_string();
-        if let (p, Some(attr)) = strip_tail_attr(&path) {
-            self.ensure_path(p).set_own_attr(attr, val);
-            return;
-        }
+        if let (p, Some(attr)) = strip_tail_attr(&path) { self.ensure_path(p).set_own_attr(attr, val); return; }
         let leaf = self.ensure_path(&path);
         leaf.text = Some(val.to_string());
         if let Some(c) = cur { leaf.set_own_attr("currencyID", c); }
@@ -865,18 +765,14 @@ impl XmlNode {
     }
 
     pub fn sort_xsd(&mut self) {
-        if let Some(order) = xsd_order(&self.tag) {
-            self.children.sort_by_key(|c| order.iter().position(|&t| t == c.tag).unwrap_or(usize::MAX));
-        }
+        if let Some(order) = xsd_order(&self.tag) { self.children.sort_by_key(|c| order.iter().position(|&t| t == c.tag).unwrap_or(usize::MAX)); }
         for c in &mut self.children { c.sort_xsd(); }
     }
 
     fn write_to<W: std::io::Write>(&self, w: &mut Writer<W>) -> quick_xml::Result<()> {
         let mut start = BytesStart::new(self.tag.as_str());
         for (k, v) in &self.attrs { start.push_attribute((k.as_str(), v.as_str())); }
-        if self.children.is_empty() && self.text.is_none() {
-            w.write_event(Event::Empty(start))?;
-        } else {
+        if self.children.is_empty() && self.text.is_none() { w.write_event(Event::Empty(start))?; } else {
             w.write_event(Event::Start(start))?;
             if let Some(t) = &self.text { w.write_event(Event::Text(BytesText::new(t)))?; }
             for c in &self.children { c.write_to(w)?; }
@@ -891,43 +787,135 @@ fn xsd_order(parent: &str) -> Option<&'static [&'static str]> {
     Some(match parent {
         // --- UN/CEFACT CII ---
         "rsm:CrossIndustryInvoice" => &["rsm:ExchangedDocumentContext", "rsm:ExchangedDocument", "rsm:SupplyChainTradeTransaction"],
-        "rsm:ExchangedDocumentContext" => &["ram:BusinessProcessSpecifiedDocumentContextParameter", "ram:GuidelineSpecifiedDocumentContextParameter"],
-        "rsm:ExchangedDocument" => &["ram:ID", "ram:TypeCode", "ram:IssueDateTime", "ram:IncludedNote"],
-        "rsm:SupplyChainTradeTransaction" => &["ram:IncludedSupplyChainTradeLineItem", "ram:ApplicableHeaderTradeAgreement", "ram:ApplicableHeaderTradeDelivery", "ram:ApplicableHeaderTradeSettlement"],
-        "ram:IncludedSupplyChainTradeLineItem" => &["ram:AssociatedDocumentLineDocument", "ram:SpecifiedTradeProduct", "ram:SpecifiedLineTradeAgreement", "ram:SpecifiedLineTradeDelivery", "ram:SpecifiedLineTradeSettlement"],
-        "ram:AssociatedDocumentLineDocument" => &["ram:LineID", "ram:IncludedNote"],
-        "ram:SpecifiedTradeProduct" => &["ram:GlobalID", "ram:SellerAssignedID", "ram:BuyerAssignedID", "ram:Name", "ram:Description", "ram:ApplicableProductCharacteristic", "ram:DesignatedProductClassification", "ram:OriginTradeCountry"],
-        "ram:SpecifiedLineTradeAgreement" => &["ram:BuyerOrderReferencedDocument", "ram:GrossPriceProductTradePrice", "ram:NetPriceProductTradePrice"],
+        "rsm:ExchangedDocumentContext" => {
+            &["ram:TestIndicator", "ram:BusinessProcessSpecifiedDocumentContextParameter", "ram:GuidelineSpecifiedDocumentContextParameter"]
+        }
+        "rsm:ExchangedDocument" => &[
+            "ram:ID", "ram:Name", "ram:TypeCode", "ram:IssueDateTime", "ram:CopyIndicator", "ram:LanguageID", "ram:IncludedNote",
+            "ram:EffectiveSpecifiedPeriod",
+        ],
+        "rsm:SupplyChainTradeTransaction" => &[
+            "ram:IncludedSupplyChainTradeLineItem", "ram:ApplicableHeaderTradeAgreement", "ram:ApplicableHeaderTradeDelivery",
+            "ram:ApplicableHeaderTradeSettlement",
+        ],
+        "ram:IncludedSupplyChainTradeLineItem" => &[
+            "ram:AssociatedDocumentLineDocument", "ram:SpecifiedTradeProduct", "ram:SpecifiedLineTradeAgreement", "ram:SpecifiedLineTradeDelivery",
+            "ram:SpecifiedLineTradeSettlement",
+        ],
+        "ram:AssociatedDocumentLineDocument" => &["ram:LineID", "ram:ParentLineID", "ram:LineStatusCode", "ram:LineStatusReasonCode", "ram:IncludedNote"],
+        "ram:SpecifiedTradeProduct" => &[
+            "ram:ID", "ram:GlobalID", "ram:SellerAssignedID", "ram:BuyerAssignedID", "ram:IndustryAssignedID", "ram:ModelID", "ram:Name", "ram:Description",
+            "ram:BatchID", "ram:BrandName", "ram:ModelName", "ram:ApplicableProductCharacteristic", "ram:DesignatedProductClassification",
+            "ram:IndividualTradeProductInstance", "ram:OriginTradeCountry", "ram:ManufacturerTradeParty", "ram:IncludedReferencedProduct",
+        ],
+        "ram:SpecifiedLineTradeAgreement" => &[
+            "ram:ApplicableTradeDeliveryTerms", "ram:SellerOrderReferencedDocument", "ram:BuyerOrderReferencedDocument", "ram:QuotationReferencedDocument",
+            "ram:ContractReferencedDocument", "ram:AdditionalReferencedDocument", "ram:GrossPriceProductTradePrice", "ram:NetPriceProductTradePrice",
+            "ram:ItemSellerTradeParty", "ram:UltimateCustomerOrderReferencedDocument",
+        ],
+        "ram:SpecifiedLineTradeDelivery" => &[
+            "ram:BilledQuantity", "ram:ChargeFreeQuantity", "ram:PackageQuantity", "ram:PerPackageUnitQuantity", "ram:ShipToTradeParty",
+            "ram:UltimateShipToTradeParty", "ram:ActualDeliverySupplyChainEvent", "ram:DespatchAdviceReferencedDocument",
+            "ram:ReceivingAdviceReferencedDocument", "ram:DeliveryNoteReferencedDocument",
+        ],
+        "ram:SpecifiedTradeSettlementLineMonetarySummation" => &[
+            "ram:LineTotalAmount", "ram:ChargeTotalAmount", "ram:AllowanceTotalAmount", "ram:TaxTotalAmount", "ram:GrandTotalAmount",
+            "ram:TotalAllowanceChargeAmount",
+        ],
         "ram:GrossPriceProductTradePrice" => &["ram:ChargeAmount", "ram:BasisQuantity", "ram:AppliedTradeAllowanceCharge"],
         "ram:NetPriceProductTradePrice" => &["ram:ChargeAmount", "ram:BasisQuantity"],
-        "ram:AppliedTradeAllowanceCharge" => &["ram:ChargeIndicator", "ram:CalculationPercent", "ram:BasisAmount", "ram:ActualAmount", "ram:ReasonCode", "ram:Reason"],
-        "ram:SpecifiedLineTradeSettlement" => &["ram:ApplicableTradeTax", "ram:BillingSpecifiedPeriod", "ram:SpecifiedTradeAllowanceCharge", "ram:SpecifiedTradeSettlementLineMonetarySummation", "ram:AdditionalReferencedDocument", "ram:ReceivableSpecifiedTradeAccountingAccount"],
-        "ram:ApplicableHeaderTradeAgreement" => &["ram:BuyerReference", "ram:SellerTradeParty", "ram:BuyerTradeParty", "ram:SellerTaxRepresentativeTradeParty", "ram:SellerOrderReferencedDocument", "ram:BuyerOrderReferencedDocument", "ram:ContractReferencedDocument", "ram:AdditionalReferencedDocument", "ram:SpecifiedProcuringProject"],
-        "ram:ApplicableHeaderTradeDelivery" => &["ram:ShipToTradeParty", "ram:ActualDeliverySupplyChainEvent", "ram:DespatchAdviceReferencedDocument", "ram:ReceivingAdviceReferencedDocument"],
-        "ram:SellerTradeParty" | "ram:BuyerTradeParty" | "ram:PayeeTradeParty" | "ram:ShipToTradeParty" | "ram:SellerTaxRepresentativeTradeParty" => &["ram:ID", "ram:GlobalID", "ram:Name", "ram:Description", "ram:SpecifiedLegalOrganization", "ram:DefinedTradeContact", "ram:PostalTradeAddress", "ram:URIUniversalCommunication", "ram:SpecifiedTaxRegistration"],
+        "ram:AppliedTradeAllowanceCharge" => {
+            &["ram:ChargeIndicator", "ram:CalculationPercent", "ram:BasisAmount", "ram:ActualAmount", "ram:ReasonCode", "ram:Reason"]
+        }
+        "ram:SpecifiedLineTradeSettlement" => &[
+            "ram:ApplicableTradeTax", "ram:BillingSpecifiedPeriod", "ram:SpecifiedTradeAllowanceCharge", "ram:SpecifiedTradeSettlementLineMonetarySummation",
+            "ram:AdditionalReferencedDocument", "ram:ReceivableSpecifiedTradeAccountingAccount",
+        ],
+        "ram:ApplicableHeaderTradeAgreement" => &[
+            "ram:BuyerReference", "ram:SellerTradeParty", "ram:BuyerTradeParty", "ram:SalesAgentTradeParty", "ram:BuyerTaxRepresentativeTradeParty",
+            "ram:SellerTaxRepresentativeTradeParty", "ram:ProductEndUserTradeParty", "ram:ApplicableTradeDeliveryTerms", "ram:SellerOrderReferencedDocument",
+            "ram:BuyerOrderReferencedDocument", "ram:QuotationReferencedDocument", "ram:ContractReferencedDocument", "ram:AdditionalReferencedDocument",
+            "ram:BuyerAgentTradeParty", "ram:SpecifiedProcuringProject", "ram:UltimateCustomerOrderReferencedDocument",
+        ],
+        "ram:ApplicableHeaderTradeDelivery" => &[
+            "ram:RelatedSupplyChainConsignment", "ram:ShipToTradeParty", "ram:UltimateShipToTradeParty", "ram:ShipFromTradeParty",
+            "ram:ActualDeliverySupplyChainEvent", "ram:DespatchAdviceReferencedDocument", "ram:ReceivingAdviceReferencedDocument",
+            "ram:DeliveryNoteReferencedDocument",
+        ],
+        "ram:SellerTradeParty" | "ram:BuyerTradeParty" | "ram:PayeeTradeParty" | "ram:ShipToTradeParty" | "ram:SellerTaxRepresentativeTradeParty" => &[
+            "ram:ID", "ram:GlobalID", "ram:Name", "ram:Description", "ram:SpecifiedLegalOrganization", "ram:DefinedTradeContact", "ram:PostalTradeAddress",
+            "ram:URIUniversalCommunication", "ram:SpecifiedTaxRegistration",
+        ],
         "ram:SpecifiedLegalOrganization" => &["ram:ID", "ram:TradingBusinessName"],
         "ram:SpecifiedProcuringProject" => &["ram:ID", "ram:Name"],
         "ram:DefinedTradeContact" => &["ram:PersonName", "ram:DepartmentName", "ram:TelephoneUniversalCommunication", "ram:EmailURIUniversalCommunication"],
-        "ram:PostalTradeAddress" => &["ram:PostcodeCode", "ram:LineOne", "ram:LineTwo", "ram:LineThree", "ram:CityName", "ram:CountryID", "ram:CountrySubDivisionName"],
-        "ram:AdditionalReferencedDocument" => &["ram:IssuerAssignedID", "ram:URIID", "ram:LineID", "ram:TypeCode", "ram:Name", "ram:AttachmentBinaryObject", "ram:ReferenceTypeCode", "ram:FormattedIssueDateTime"],
+        "ram:PostalTradeAddress" => {
+            &["ram:PostcodeCode", "ram:LineOne", "ram:LineTwo", "ram:LineThree", "ram:CityName", "ram:CountryID", "ram:CountrySubDivisionName"]
+        }
+        "ram:AdditionalReferencedDocument" => &[
+            "ram:IssuerAssignedID", "ram:URIID", "ram:LineID", "ram:TypeCode", "ram:Name", "ram:AttachmentBinaryObject", "ram:ReferenceTypeCode",
+            "ram:FormattedIssueDateTime",
+        ],
         "ram:InvoiceReferencedDocument" => &["ram:IssuerAssignedID", "ram:FormattedIssueDateTime"],
-        "ram:ApplicableHeaderTradeSettlement" => &["ram:CreditorReferenceID", "ram:PaymentReference", "ram:TaxCurrencyCode", "ram:InvoiceCurrencyCode", "ram:PayeeTradeParty", "ram:SpecifiedTradeSettlementPaymentMeans", "ram:ApplicableTradeTax", "ram:BillingSpecifiedPeriod", "ram:SpecifiedTradeAllowanceCharge", "ram:SpecifiedTradePaymentTerms", "ram:SpecifiedTradeSettlementHeaderMonetarySummation", "ram:InvoiceReferencedDocument", "ram:ReceivableSpecifiedTradeAccountingAccount"],
-        "ram:SpecifiedTradeSettlementPaymentMeans" => &["ram:TypeCode", "ram:Information", "ram:ApplicableTradeSettlementFinancialCard", "ram:PayerPartyDebtorFinancialAccount", "ram:PayeePartyCreditorFinancialAccount", "ram:PayeeSpecifiedCreditorFinancialInstitution"],
+        "ram:ApplicableHeaderTradeSettlement" => &[
+            "ram:CreditorReferenceID", "ram:PaymentReference", "ram:TaxCurrencyCode", "ram:InvoiceCurrencyCode", "ram:InvoiceIssuerReference",
+            "ram:InvoicerTradeParty", "ram:InvoiceeTradeParty", "ram:PayeeTradeParty", "ram:PayerTradeParty", "ram:TaxApplicableTradeCurrencyExchange",
+            "ram:SpecifiedTradeSettlementPaymentMeans", "ram:ApplicableTradeTax", "ram:BillingSpecifiedPeriod", "ram:SpecifiedTradeAllowanceCharge",
+            "ram:SpecifiedLogisticsServiceCharge", "ram:SpecifiedTradePaymentTerms", "ram:SpecifiedTradeSettlementHeaderMonetarySummation",
+            "ram:SpecifiedFinancialAdjustment", "ram:InvoiceReferencedDocument", "ram:ReceivableSpecifiedTradeAccountingAccount", "ram:SpecifiedAdvancePayment",
+        ],
+        "ram:SpecifiedTradeSettlementPaymentMeans" => &[
+            "ram:TypeCode", "ram:Information", "ram:ApplicableTradeSettlementFinancialCard", "ram:PayerPartyDebtorFinancialAccount",
+            "ram:PayeePartyCreditorFinancialAccount", "ram:PayeeSpecifiedCreditorFinancialInstitution",
+        ],
         "ram:ApplicableTradeSettlementFinancialCard" => &["ram:ID", "ram:CardholderName"],
         "ram:PayeePartyCreditorFinancialAccount" => &["ram:IBANID", "ram:AccountName", "ram:ProprietaryID"],
-        "ram:ApplicableTradeTax" | "ram:CategoryTradeTax" => &["ram:CalculatedAmount", "ram:TypeCode", "ram:ExemptionReason", "ram:BasisAmount", "ram:CategoryCode", "ram:ExemptionReasonCode", "ram:TaxPointDate", "ram:DueDateTypeCode", "ram:RateApplicablePercent"],
-        "ram:SpecifiedTradeAllowanceCharge" => &["ram:ChargeIndicator", "ram:CalculationPercent", "ram:BasisAmount", "ram:ActualAmount", "ram:ReasonCode", "ram:Reason", "ram:CategoryTradeTax"],
-        "ram:SpecifiedTradePaymentTerms" => &["ram:Description", "ram:DueDateDateTime", "ram:DirectDebitMandateID"],
-        "ram:SpecifiedTradeSettlementHeaderMonetarySummation" => &["ram:LineTotalAmount", "ram:ChargeTotalAmount", "ram:AllowanceTotalAmount", "ram:TaxBasisTotalAmount", "ram:TaxTotalAmount", "ram:RoundingAmount", "ram:GrandTotalAmount", "ram:TotalPrepaidAmount", "ram:DuePayableAmount"],
+        "ram:ApplicableTradeTax" | "ram:CategoryTradeTax" => &[
+            "ram:CalculatedAmount", "ram:TypeCode", "ram:ExemptionReason", "ram:BasisAmount", "ram:CategoryCode", "ram:ExemptionReasonCode", "ram:TaxPointDate",
+            "ram:DueDateTypeCode", "ram:RateApplicablePercent",
+        ],
+        "ram:SpecifiedTradeAllowanceCharge" => {
+            &["ram:ChargeIndicator", "ram:CalculationPercent", "ram:BasisAmount", "ram:ActualAmount", "ram:ReasonCode", "ram:Reason", "ram:CategoryTradeTax"]
+        }
+        "ram:SpecifiedTradePaymentTerms" => &[
+            "ram:Description", "ram:DueDateDateTime", "ram:DirectDebitMandateID", "ram:PartialPaymentAmount", "ram:ApplicableTradePaymentPenaltyTerms",
+            "ram:ApplicableTradePaymentDiscountTerms", "ram:PayeeTradeParty",
+        ],
+        "ram:ApplicableTradePaymentDiscountTerms" => {
+            &["ram:BasisDateTime", "ram:BasisPeriodMeasure", "ram:BasisAmount", "ram:CalculationPercent", "ram:ActualDiscountAmount"]
+        }
+        "ram:TaxApplicableTradeCurrencyExchange" => &["ram:SourceCurrencyCode", "ram:TargetCurrencyCode", "ram:ConversionRate", "ram:ConversionRateDateTime"],
+        "ram:SpecifiedTradeSettlementHeaderMonetarySummation" => &[
+            "ram:LineTotalAmount", "ram:ChargeTotalAmount", "ram:AllowanceTotalAmount", "ram:TaxBasisTotalAmount", "ram:TaxTotalAmount", "ram:RoundingAmount",
+            "ram:GrandTotalAmount", "ram:TotalPrepaidAmount", "ram:DuePayableAmount",
+        ],
         "ram:BillingSpecifiedPeriod" => &["ram:StartDateTime", "ram:EndDateTime"],
 
         // --- OASIS UBL 2.1 ---
-        "ubl:Invoice" => &["cbc:CustomizationID", "cbc:ProfileID", "cbc:ID", "cbc:IssueDate", "cbc:DueDate", "cbc:InvoiceTypeCode", "cbc:Note", "cbc:TaxPointDate", "cbc:DocumentCurrencyCode", "cbc:TaxCurrencyCode", "cbc:AccountingCost", "cbc:BuyerReference", "cac:InvoicePeriod", "cac:OrderReference", "cac:BillingReference", "cac:DespatchDocumentReference", "cac:ReceiptDocumentReference", "cac:OriginatorDocumentReference", "cac:ContractDocumentReference", "cac:AdditionalDocumentReference", "cac:ProjectReference", "cac:AccountingSupplierParty", "cac:AccountingCustomerParty", "cac:PayeeParty", "cac:TaxRepresentativeParty", "cac:Delivery", "cac:PaymentMeans", "cac:PaymentTerms", "cac:AllowanceCharge", "cac:TaxTotal", "cac:LegalMonetaryTotal", "cac:InvoiceLine"],
-        "ubl:CreditNote" => &["cbc:CustomizationID", "cbc:ProfileID", "cbc:ID", "cbc:IssueDate", "cbc:TaxPointDate", "cbc:CreditNoteTypeCode", "cbc:Note", "cbc:DocumentCurrencyCode", "cbc:TaxCurrencyCode", "cbc:AccountingCost", "cbc:BuyerReference", "cac:InvoicePeriod", "cac:OrderReference", "cac:BillingReference", "cac:DespatchDocumentReference", "cac:ReceiptDocumentReference", "cac:ContractDocumentReference", "cac:AdditionalDocumentReference", "cac:OriginatorDocumentReference", "cac:AccountingSupplierParty", "cac:AccountingCustomerParty", "cac:PayeeParty", "cac:TaxRepresentativeParty", "cac:Delivery", "cac:PaymentMeans", "cac:PaymentTerms", "cac:AllowanceCharge", "cac:TaxTotal", "cac:LegalMonetaryTotal", "cac:CreditNoteLine"],
-        "cac:Party" => &["cbc:EndpointID", "cac:PartyIdentification", "cac:PartyName", "cac:PostalAddress", "cac:PartyTaxScheme", "cac:PartyLegalEntity", "cac:Contact"],
+        "ubl:Invoice" => &[
+            "cbc:CustomizationID", "cbc:ProfileID", "cbc:ID", "cbc:IssueDate", "cbc:DueDate", "cbc:InvoiceTypeCode", "cbc:Note", "cbc:TaxPointDate",
+            "cbc:DocumentCurrencyCode", "cbc:TaxCurrencyCode", "cbc:AccountingCost", "cbc:BuyerReference", "cac:InvoicePeriod", "cac:OrderReference",
+            "cac:BillingReference", "cac:DespatchDocumentReference", "cac:ReceiptDocumentReference", "cac:OriginatorDocumentReference",
+            "cac:ContractDocumentReference", "cac:AdditionalDocumentReference", "cac:ProjectReference", "cac:AccountingSupplierParty",
+            "cac:AccountingCustomerParty", "cac:PayeeParty", "cac:TaxRepresentativeParty", "cac:Delivery", "cac:PaymentMeans", "cac:PaymentTerms",
+            "cac:AllowanceCharge", "cac:TaxTotal", "cac:LegalMonetaryTotal", "cac:InvoiceLine",
+        ],
+        "ubl:CreditNote" => &[
+            "cbc:CustomizationID", "cbc:ProfileID", "cbc:ID", "cbc:IssueDate", "cbc:TaxPointDate", "cbc:CreditNoteTypeCode", "cbc:Note",
+            "cbc:DocumentCurrencyCode", "cbc:TaxCurrencyCode", "cbc:AccountingCost", "cbc:BuyerReference", "cac:InvoicePeriod", "cac:OrderReference",
+            "cac:BillingReference", "cac:DespatchDocumentReference", "cac:ReceiptDocumentReference", "cac:ContractDocumentReference",
+            "cac:AdditionalDocumentReference", "cac:OriginatorDocumentReference", "cac:AccountingSupplierParty", "cac:AccountingCustomerParty",
+            "cac:PayeeParty", "cac:TaxRepresentativeParty", "cac:Delivery", "cac:PaymentMeans", "cac:PaymentTerms", "cac:AllowanceCharge", "cac:TaxTotal",
+            "cac:LegalMonetaryTotal", "cac:CreditNoteLine",
+        ],
+        "cac:Party" => {
+            &["cbc:EndpointID", "cac:PartyIdentification", "cac:PartyName", "cac:PostalAddress", "cac:PartyTaxScheme", "cac:PartyLegalEntity", "cac:Contact"]
+        }
         "cac:PayeeParty" => &["cac:PartyIdentification", "cac:PartyName", "cac:PartyLegalEntity"],
         "cac:TaxRepresentativeParty" => &["cac:PartyName", "cac:PostalAddress", "cac:PartyTaxScheme"],
-        "cac:PostalAddress" | "cac:Address" => &["cbc:StreetName", "cbc:AdditionalStreetName", "cbc:CityName", "cbc:PostalZone", "cbc:CountrySubentity", "cac:AddressLine", "cac:Country"],
+        "cac:PostalAddress" | "cac:Address" => {
+            &["cbc:StreetName", "cbc:AdditionalStreetName", "cbc:CityName", "cbc:PostalZone", "cbc:CountrySubentity", "cac:AddressLine", "cac:Country"]
+        }
         "cac:Delivery" => &["cbc:ActualDeliveryDate", "cac:DeliveryLocation", "cac:DeliveryParty"],
         "cac:DeliveryLocation" => &["cbc:ID", "cac:Address"],
         "cac:PartyTaxScheme" => &["cbc:CompanyID", "cac:TaxScheme"],
@@ -940,17 +928,31 @@ fn xsd_order(parent: &str) -> Option<&'static [&'static str]> {
         "cac:DocumentReference" => &["cbc:ID", "cbc:DocumentTypeCode"],
         "cac:Attachment" => &["cbc:EmbeddedDocumentBinaryObject", "cac:ExternalReference"],
         "cac:InvoicePeriod" => &["cbc:StartDate", "cbc:EndDate", "cbc:DescriptionCode"],
-        "cac:PaymentMeans" => &["cbc:PaymentMeansCode", "cbc:PaymentDueDate", "cbc:PaymentID", "cac:CardAccount", "cac:PayeeFinancialAccount", "cac:PaymentMandate"],
+        "cac:PaymentMeans" => {
+            &["cbc:PaymentMeansCode", "cbc:PaymentDueDate", "cbc:PaymentID", "cac:CardAccount", "cac:PayeeFinancialAccount", "cac:PaymentMandate"]
+        }
         "cac:CardAccount" => &["cbc:PrimaryAccountNumberID", "cbc:NetworkID", "cbc:HolderName"],
         "cac:PaymentMandate" => &["cbc:ID", "cac:PayerFinancialAccount"],
         "cac:PayeeFinancialAccount" => &["cbc:ID", "cbc:Name", "cac:FinancialInstitutionBranch"],
-        "cac:AllowanceCharge" => &["cbc:ChargeIndicator", "cbc:AllowanceChargeReasonCode", "cbc:AllowanceChargeReason", "cbc:MultiplierFactorNumeric", "cbc:Amount", "cbc:BaseAmount", "cac:TaxCategory"],
+        "cac:AllowanceCharge" => &[
+            "cbc:ChargeIndicator", "cbc:AllowanceChargeReasonCode", "cbc:AllowanceChargeReason", "cbc:MultiplierFactorNumeric", "cbc:Amount", "cbc:BaseAmount",
+            "cac:TaxCategory",
+        ],
         "cac:TaxTotal" => &["cbc:TaxAmount", "cac:TaxSubtotal"],
         "cac:TaxSubtotal" => &["cbc:TaxableAmount", "cbc:TaxAmount", "cac:TaxCategory"],
         "cac:TaxCategory" | "cac:ClassifiedTaxCategory" => &["cbc:ID", "cbc:Percent", "cbc:TaxExemptionReasonCode", "cbc:TaxExemptionReason", "cac:TaxScheme"],
-        "cac:LegalMonetaryTotal" => &["cbc:LineExtensionAmount", "cbc:TaxExclusiveAmount", "cbc:TaxInclusiveAmount", "cbc:AllowanceTotalAmount", "cbc:ChargeTotalAmount", "cbc:PrepaidAmount", "cbc:PayableRoundingAmount", "cbc:PayableAmount"],
-        "cac:InvoiceLine" | "cac:CreditNoteLine" => &["cbc:ID", "cbc:Note", "cbc:InvoicedQuantity", "cbc:CreditedQuantity", "cbc:LineExtensionAmount", "cbc:AccountingCost", "cac:InvoicePeriod", "cac:OrderLineReference", "cac:DocumentReference", "cac:AllowanceCharge", "cac:Item", "cac:Price"],
-        "cac:Item" => &["cbc:Description", "cbc:Name", "cac:BuyersItemIdentification", "cac:SellersItemIdentification", "cac:StandardItemIdentification", "cac:OriginCountry", "cac:CommodityClassification", "cac:ClassifiedTaxCategory", "cac:AdditionalItemProperty"],
+        "cac:LegalMonetaryTotal" => &[
+            "cbc:LineExtensionAmount", "cbc:TaxExclusiveAmount", "cbc:TaxInclusiveAmount", "cbc:AllowanceTotalAmount", "cbc:ChargeTotalAmount",
+            "cbc:PrepaidAmount", "cbc:PayableRoundingAmount", "cbc:PayableAmount",
+        ],
+        "cac:InvoiceLine" | "cac:CreditNoteLine" => &[
+            "cbc:ID", "cbc:Note", "cbc:InvoicedQuantity", "cbc:CreditedQuantity", "cbc:LineExtensionAmount", "cbc:AccountingCost", "cac:InvoicePeriod",
+            "cac:OrderLineReference", "cac:DocumentReference", "cac:AllowanceCharge", "cac:Item", "cac:Price",
+        ],
+        "cac:Item" => &[
+            "cbc:Description", "cbc:Name", "cac:BuyersItemIdentification", "cac:SellersItemIdentification", "cac:StandardItemIdentification",
+            "cac:OriginCountry", "cac:CommodityClassification", "cac:ClassifiedTaxCategory", "cac:AdditionalItemProperty",
+        ],
         "cac:Price" => &["cbc:PriceAmount", "cbc:BaseQuantity", "cac:AllowanceCharge"],
         _ => return None,
     })

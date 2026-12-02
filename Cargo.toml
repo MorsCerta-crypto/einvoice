@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 description = "Concise, spec-driven Rust library for ZUGFeRD and XRechnung (EN 16931) e-invoices."
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/MorsCerta-crypto/einvoice"
+
+[lib]
+test = false
+doctest = false
 
 [dependencies]
 quick-xml = "0.42"

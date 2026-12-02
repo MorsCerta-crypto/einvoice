@@ -26,26 +26,18 @@ fn main() {
     out.push_str("];\n\n");
 
     for (scope, ty) in [
-        ("doc", "crate::model::Invoice"),
-        ("preceding", "crate::model::PrecedingInvoice"),
-        ("attachment", "crate::model::Attachment"),
-        ("payment", "crate::model::PaymentMeans"),
-        ("tax", "crate::model::TaxBreakdown"),
-        ("allowance", "crate::model::AllowanceCharge"),
-        ("line", "crate::model::Line"),
-        ("line_allowance", "crate::model::LineAllowanceCharge"),
-        ("classification", "crate::model::Classification"),
-        ("item_attr", "crate::model::ItemAttribute"),
+        ("doc", "crate::model::Invoice"), ("preceding", "crate::model::PrecedingInvoice"), ("attachment", "crate::model::Attachment"),
+        ("payment", "crate::model::PaymentMeans"), ("tax", "crate::model::TaxBreakdown"), ("allowance", "crate::model::AllowanceCharge"),
+        ("line", "crate::model::Line"), ("line_allowance", "crate::model::LineAllowanceCharge"), ("classification", "crate::model::Classification"),
+        ("item_attr", "crate::model::ItemAttribute"), ("doc_ext", "crate::model::ExtendedDoc"), ("line_ext", "crate::model::ExtendedLine"),
     ] {
         // Generate read function
-        out.push_str(&format!(
-            "pub fn read_{scope}(node: roxmltree::Node<'_, '_>, syn: Syntax, target: &mut {ty}) {{\n"
-        ));
+        out.push_str(&format!("pub fn read_{scope}(node: roxmltree::Node<'_, '_>, syn: Syntax, target: &mut {ty}) {{\n"));
         for (s, _bt, field, _prof, kind, cii, ubl) in rows.iter().filter(|r| r.0 == scope) {
             let _ = s;
             let path = format!("match syn {{ Syntax::Cii => {cii:?}, Syntax::Ubl => {ubl:?} }}");
             let code = gen_read(field, kind, &path);
-            out.push_str(&format!("    {code}\n"));
+            if *ubl == "-" { out.push_str(&format!("    if syn == Syntax::Cii {{ {code} }}\n")); } else { out.push_str(&format!("    {code}\n")); }
         }
         out.push_str("}\n\n");
 
@@ -56,7 +48,7 @@ fn main() {
         for (_s, _bt, field, prof, kind, cii, ubl) in rows.iter().filter(|r| r.0 == scope) {
             let path = format!("match syn {{ Syntax::Cii => {cii:?}, Syntax::Ubl => {ubl:?} }}");
             let code = gen_write(field, kind, &path, *prof);
-            out.push_str(&format!("    {code}\n"));
+            if *ubl == "-" { out.push_str(&format!("    if syn == Syntax::Cii {{ {code} }}\n")); } else { out.push_str(&format!("    {code}\n")); }
         }
         out.push_str("}\n\n");
     }
@@ -70,9 +62,8 @@ fn parse_profiles(s: &str) -> u8 {
     let mut m = 0u8;
     for p in s.split('|') {
         m |= match p.trim() {
-            "MIN" => 1 << 0, "BWL" => 1 << 1, "BAS" => 1 << 2,
-            "EN"  => 1 << 3, "EXT" => 1 << 4, "XR"  => 1 << 5,
-            other => panic!("unknown profile token in fields.tsv: {other}"),
+            "MIN" => 1 << 0, "BWL" => 1 << 1, "BAS" => 1 << 2, "EN" => 1 << 3, "EXT" => 1 << 4, "XR" => 1 << 5,
+            other => panic!("unknown profile token in fields.tsv: {other}")
         };
     }
     m
@@ -92,9 +83,7 @@ fn gen_read(field: &str, kind: &str, path: &str) -> String {
         "date" => format!("if let Some(v) = get_text(node, {path}) {{ target.{field} = norm_date(&v); }}"),
         "opt_date" => format!("if let Some(v) = get_text(node, {path}) {{ target.{field} = Some(norm_date(&v)); }}"),
         "dec" | "dec_cur" => format!("if let Some(v) = get_dec(node, {path}) {{ target.{field} = v; }}"),
-        "opt_dec" | "opt_dec_cur" | "opt_dec_cur_both" => {
-            format!("if let Some(v) = get_dec(node, {path}) {{ target.{field} = Some(v); }}")
-        }
+        "opt_dec" | "opt_dec_cur" | "opt_dec_cur_both" => { format!("if let Some(v) = get_dec(node, {path}) {{ target.{field} = Some(v); }}") }
         other => panic!("unsupported kind in fields.tsv: {other}"),
     }
 }
@@ -115,7 +104,9 @@ fn gen_write(field: &str, kind: &str, path: &str, prof: u8) -> String {
         "dec" => format!("if {guard} {{ root.set_text({path}, &fmt_dec(src.{field}), None, syn); }}"),
         "opt_dec" => format!("if {guard} {{ if let Some(v) = src.{field} {{ root.set_text({path}, &fmt_dec(v), None, syn); }} }}"),
         "dec_cur" => format!("if {guard} {{ let c = (syn == Syntax::Ubl).then_some(cur); root.set_text({path}, &fmt_dec(src.{field}), c, syn); }}"),
-        "opt_dec_cur" => format!("if {guard} {{ if let Some(v) = src.{field} {{ let c = (syn == Syntax::Ubl).then_some(cur); root.set_text({path}, &fmt_dec(v), c, syn); }} }}"),
+        "opt_dec_cur" => format!(
+            "if {guard} {{ if let Some(v) = src.{field} {{ let c = (syn == Syntax::Ubl).then_some(cur); root.set_text({path}, &fmt_dec(v), c, syn); }} }}"
+        ),
         "opt_dec_cur_both" => format!("if {guard} {{ if let Some(v) = src.{field} {{ root.set_text({path}, &fmt_dec(v), Some(cur), syn); }} }}"),
         other => panic!("unsupported kind in fields.tsv: {other}"),
     }
