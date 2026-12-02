@@ -17,3 +17,6 @@ rust_decimal = "1.43"
 xee-xpath = "0.1.5"
 xot = "0.31"
 lopdf = "0.47"
+
+[dev-dependencies]
+proptest = "1"

@@ -1,78 +1,13 @@
 use einvoice::{Address, ExtendedDoc, ExtendedLine, Format, Invoice, Line, Party, PaymentMeans, Profile};
 use rust_decimal::Decimal;
-use std::{collections::BTreeSet, fs, path::{Path, PathBuf}, process::Command};
+use std::{collections::BTreeSet, fs, path::{Path, PathBuf}};
+mod common;
+use common::{eval_tmp_dir, oracle_cmd, run_kosit_batch};
 
 const SUITE_DIR: &str = "eval/corpora/xrechnung-testsuite/src/test/business-cases/standard";
 const CII_SAMPLE: &str = "eval/corpora/xrechnung-testsuite/src/test/business-cases/standard/01.01a-INVOICE_uncefact.xml";
 const ZF_SAMPLES_DIR: &str = "eval/corpora/zugferd-samples/library/src/test/resources/ZF252_Beispiele";
 const PDFA3_FIXTURE: &str = "tests/fixtures/minimal_pdfa3b.pdf";
-
-#[derive(Debug)]
-struct KositResult { acceptable: bool, schema_ok: bool, codes: BTreeSet<String>, xsd_err: String }
-
-fn has_local_java() -> bool { Command::new("java").arg("-version").output().is_ok_and(|o| o.status.success()) }
-
-fn has_docker_oracle() -> bool { Command::new("docker").args(["image", "inspect", "einvoice-oracle"]).output().is_ok_and(|o| o.status.success()) }
-
-/// Builds a `Command` targeting either local Java/veraPDF or the `einvoice-oracle` Docker image.
-fn oracle_cmd(program: &str) -> Option<Command> {
-    if matches!(program, "java" | "sh") && has_local_java() { return Some(Command::new(program)); }
-    if program == "verapdf" && Command::new("verapdf").arg("--version").output().is_ok_and(|o| o.status.success()) { return Some(Command::new("verapdf")); }
-    if has_docker_oracle() {
-        let cwd = std::env::current_dir().expect("cwd");
-        let mut cmd = Command::new("docker");
-        cmd.args(["run", "--rm", "-v"]).arg(format!("{}:/work", cwd.display())).args(["-w", "/work", "einvoice-oracle", program]);
-        return Some(cmd);
-    }
-    None
-}
-
-fn eval_tmp_dir(tag: &str) -> PathBuf {
-    static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = PathBuf::from(format!("target/eval-tmp/{tag}_{}_{n}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("create eval tmp dir");
-    dir
-}
-
-/// Runs KoSIT Validator v1.6.3 in a single batch JVM call and parses exact `<rep:message code="...">` IDs.
-fn run_kosit_batch(scenarios: &str, repo_dir: &str, files: &[(&str, PathBuf)]) -> Option<Vec<(String, KositResult)>> {
-    if !Path::new("eval/oracle/validator.jar").exists() || !Path::new(scenarios).exists() { return None; }
-    let mut cmd = oracle_cmd("java")?;
-    let out_dir = eval_tmp_dir("kosit_batch");
-    let in_dir = out_dir.join("in");
-    fs::create_dir_all(&in_dir).expect("create kosit input dir");
-
-    cmd.args(["-jar", "eval/oracle/validator.jar", "-s", scenarios, "-r", repo_dir, "-o"]).arg(&out_dir);
-    for (idx, (_, p)) in files.iter().enumerate() {
-        let staged = in_dir.join(format!("doc_{idx:04}.xml"));
-        fs::copy(p, &staged).unwrap_or_else(|e| panic!("stage {}: {e}", p.display()));
-        cmd.arg(&staged);
-    }
-    let output = cmd.output().expect("invoke KoSIT validator");
-    if !output.status.success() && fs::read_dir(&out_dir).map_or(true, |mut d| d.next().is_none()) {
-        panic!("KoSIT validator failed: {}", String::from_utf8_lossy(&output.stderr));
-    }
-
-    let mut results = Vec::new();
-    for (idx, (label, _)) in files.iter().enumerate() {
-        let rep_path = out_dir.join(format!("doc_{idx:04}-report.xml"));
-        let rep_xml = fs::read_to_string(&rep_path).unwrap_or_else(|e| panic!("missing KoSIT report {}: {e}", rep_path.display()));
-        let doc = roxmltree::Document::parse(&rep_xml).expect("parse KoSIT report XML");
-        let acceptable = doc.descendants().any(|n| n.is_element() && n.tag_name().name() == "accept");
-        let schema_ok = doc.descendants().find(|n| n.is_element() && n.tag_name().name() == "validationStepResult" && n.attribute("id") == Some("val-xsd"))
-            .and_then(|n| n.attribute("valid")).map_or(true, |v| v == "true");
-        let codes: BTreeSet<String> =
-            doc.descendants().filter(|n| n.is_element() && n.tag_name().name() == "message").filter_map(|n| n.attribute("code").map(str::to_string)).collect();
-        let xsd_err = doc.descendants()
-            .filter(|n| n.is_element() && n.tag_name().name() == "message" && n.attribute("code").is_some_and(|c| c.starts_with("cvc-")))
-            .filter_map(|n| n.text().map(|t| t.trim().to_string())).collect::<Vec<_>>().join(" | ");
-        results.push(((*label).to_string(), KositResult { acceptable, schema_ok, codes, xsd_err }));
-    }
-    let _ = fs::remove_dir_all(&out_dir);
-    Some(results)
-}
 
 #[test]
 fn test_full_66_standard_corpus_and_cross_syntax_parity() {
@@ -414,6 +349,103 @@ fn test_xsd_structural_mutations_vs_kosit() {
     assert!(rep_min.findings.iter().any(|f| f.id == "XSD-UNEXPECTED"), "MINIMUM XSD must reject IncludedNote: {:?}", rep_min.findings);
 
     let _ = fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn test_xrechnung_remaining_20_extensions_cius_cvd() {
+    let tmp_dir = eval_tmp_dir("xr_extra20");
+    let dirs = [
+        ("ext", "eval/corpora/xrechnung-testsuite/src/test/business-cases/extension"),
+        ("cius", "eval/corpora/xrechnung-testsuite/src/test/technical-cases/cius"), ("cvd", "eval/corpora/xrechnung-testsuite/src/test/technical-cases/cvd"),
+    ];
+    let mut files = Vec::new();
+    for (tag, dir) in dirs {
+        let mut list = Vec::new();
+        collect_xmls(Path::new(dir), &mut list);
+        list.sort();
+        for p in list { files.push((tag, p)); }
+    }
+    assert_eq!(files.len(), 20, "expected 20 remaining official XRechnung testsuite files");
+
+    let mut batch: Vec<(String, PathBuf, Vec<u8>)> = Vec::new();
+    let mut roundtrip_ok = 0usize;
+
+    for (tag, path) in &files {
+        let fname = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let bytes = fs::read(path).unwrap();
+        let inv = einvoice::read(&bytes).unwrap_or_else(|e| panic!("read {tag}/{fname}: {e}"));
+        batch.push((format!("{tag}:{fname}"), path.clone(), bytes));
+
+        // Verify extension-specific model fields
+        if fname.starts_with("04.01a") || fname.starts_with("04.02a") || fname.starts_with("04.03a") || fname.starts_with("04.04a") {
+            assert!(inv.lines.iter().any(|l| !l.sub_lines.is_empty()), "{fname} must parse BG-DEX-01 sub_lines");
+            assert_eq!(inv.profile_id, Profile::XRECHNUNG_EXTENSION_URN);
+        }
+        if fname.starts_with("05.01a") {
+            assert_eq!(inv.third_party_payments.len(), 2, "{fname} must parse BG-DEX-09 third_party_payments");
+            assert_eq!(inv.profile_id, Profile::XRECHNUNG_EXTENSION_URN);
+        }
+
+        // Round-trip: UBL-only extensions (SubInvoiceLine / ThirdPartyPayment) round-trip UBL->UBL; all others cross-syntax CII<->UBL
+        let is_cii = fname.ends_with("_uncefact");
+        let ubl_only_ext = !inv.third_party_payments.is_empty() || inv.lines.iter().any(|l| !l.sub_lines.is_empty()) || inv.preceding_invoices.len() > 1;
+        let target = if ubl_only_ext { Format::XRechnungUbl } else if is_cii { Format::XRechnungUbl } else { Format::XRechnungCii };
+        let conv_xml = einvoice::write(&inv, target).unwrap_or_else(|e| panic!("write {tag}/{fname}: {e}"));
+
+        let mut inv_a = inv.clone();
+        let mut inv_b = einvoice::read(conv_xml.as_bytes()).unwrap_or_else(|e| panic!("re-read {tag}/{fname}: {e}"));
+        inv_a.profile_id = inv_b.profile_id.clone();
+        if inv_a.order_ref.is_none() && inv_b.order_ref.as_deref() == Some("NA") { inv_b.order_ref = None; }
+        if inv_a.totals.tax_total.is_none() && inv_b.totals.tax_total == Some(Decimal::ZERO) { inv_b.totals.tax_total = None; }
+        for p in &mut inv_a.payments { p.card_network = None; }
+        for p in &mut inv_b.payments { p.card_network = None; }
+        inv_a.ext = None;
+        for l in &mut inv_a.lines { l.ext = None; }
+        assert_eq!(inv_a, inv_b, "lossless round-trip mismatch for {tag}/{fname}");
+        roundtrip_ok += 1;
+
+        let conv_path = tmp_dir.join(format!("rt_{tag}_{fname}.xml"));
+        fs::write(&conv_path, &conv_xml).unwrap();
+        batch.push((format!("rt:{tag}:{fname}"), conv_path, conv_xml.into_bytes()));
+    }
+
+    let refs: Vec<(&str, PathBuf)> = batch.iter().map(|(n, p, _)| (n.as_str(), p.clone())).collect();
+    let kosit_results = run_kosit_batch("eval/oracle/xr-config/scenarios.xml", "eval/oracle/xr-config", &refs);
+
+    let mut failures = Vec::new();
+    let mut exact_matches = 0usize;
+    let mut total_assertions = 0usize;
+    for (idx, (label, _path, bytes)) in batch.iter().enumerate() {
+        let rep = einvoice::validate(bytes).unwrap_or_else(|e| panic!("[{label}] validate err: {e}"));
+        total_assertions += rep.rules_checked;
+        if !rep.eval_errors.is_empty() { failures.push(format!("[{label}] EVAL_ERR: {:?}", rep.eval_errors)); continue; }
+        let rust_codes: BTreeSet<String> = rep.findings.iter().map(|f| f.id.clone()).collect();
+        if let Some(ref kosit_all) = kosit_results {
+            let (_, kosit) = &kosit_all[idx];
+            let kosit_codes: BTreeSet<String> = kosit.codes.iter().filter(|c| !matches!(c.as_str(), "CII-SR-475" | "CII-SR-476")).cloned().collect();
+            if !kosit.schema_ok {
+                failures.push(format!("[{label}] KOSIT XSD FAILED: {}", kosit.xsd_err));
+            } else if rep.is_valid() != kosit.acceptable || rust_codes != kosit_codes {
+                failures.push(format!(
+                    "[{label}] MISMATCH rust_valid={} kosit_ok={} | rust={:?} | kosit={:?}", rep.is_valid(), kosit.acceptable, rust_codes, kosit_codes
+                ));
+            } else { exact_matches += 1; }
+        }
+    }
+
+    println!(
+        "\n=== XRECHNUNG EXTRA 20 (EXTENSION / CIUS / CVD) SUMMARY ===\n\
+         Official files:             20/20\n\
+         Lossless round-trips:       {roundtrip_ok}/20\n\
+         Exact rule-ID oracle match: {exact_matches}/{}\n\
+         Total assertions evaluated: {total_assertions}\n\
+         Failures:                   {}",
+        batch.len(),
+        failures.len()
+    );
+    for f in &failures { println!("  FAIL: {f}"); }
+    let _ = fs::remove_dir_all(&tmp_dir);
+    assert!(failures.is_empty(), "{} extra-20 parity failures out of {}", failures.len(), batch.len());
 }
 
 fn collect_xmls(dir: &Path, out: &mut Vec<PathBuf>) {

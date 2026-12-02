@@ -30,6 +30,9 @@ pub fn read_xml(xml: &str) -> Result<Invoice, String> {
         let mut dext = ExtendedDoc::default();
         read_doc_ext(root, syn, &mut dext);
         if dext != ExtendedDoc::default() { inv.ext = Some(Box::new(dext)); }
+        if let Some(c) = inv.tax_point_date_code.as_deref() {
+            inv.tax_point_date_code = Some(match c { "5" => "3", "29" => "35", "72" => "432", other => other }.into());
+        }
     }
 
     match syn { Syntax::Cii => read_cii_groups(root, &mut inv), Syntax::Ubl => read_ubl_groups(root, &mut inv) }
@@ -237,29 +240,39 @@ fn read_ubl_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
         inv.allowances.push(a);
     }
 
-    for li in children(root, "InvoiceLine").chain(children(root, "CreditNoteLine")) {
-        let mut line = Line::default();
-        read_line(li, Syntax::Ubl, &mut line);
-        for ac in children(li, "AllowanceCharge") {
-            let mut a = LineAllowanceCharge::default();
-            a.is_charge = get_text(ac, "cbc:ChargeIndicator").as_deref() == Some("true");
-            read_line_allowance(ac, Syntax::Ubl, &mut a);
-            line.allowances.push(a);
-        }
-        if let Some(item) = child(li, "Item") {
-            for cls in children(item, "CommodityClassification") {
-                let mut c = Classification::default();
-                read_classification(cls, Syntax::Ubl, &mut c);
-                if !c.code.is_empty() { line.classifications.push(c); }
-            }
-            for prop in children(item, "AdditionalItemProperty") {
-                let mut a = ItemAttribute::default();
-                read_item_attr(prop, Syntax::Ubl, &mut a);
-                if !a.name.is_empty() { line.attributes.push(a); }
-            }
-        }
-        inv.lines.push(line);
+    for pp in children(root, "PrepaidPayment") {
+        let (Some(id), Some(amount), Some(description)) = (get_text(pp, "cbc:ID"), get_dec(pp, "cbc:PaidAmount"), get_text(pp, "cbc:InstructionID")) else {
+            continue;
+        };
+        inv.third_party_payments.push(ThirdPartyPayment { id, amount, description });
     }
+
+    for li in children(root, "InvoiceLine").chain(children(root, "CreditNoteLine")) { inv.lines.push(read_ubl_line(li)); }
+}
+
+fn read_ubl_line(li: roxmltree::Node<'_, '_>) -> Line {
+    let mut line = Line::default();
+    read_line(li, Syntax::Ubl, &mut line);
+    for ac in children(li, "AllowanceCharge") {
+        let mut a = LineAllowanceCharge::default();
+        a.is_charge = get_text(ac, "cbc:ChargeIndicator").as_deref() == Some("true");
+        read_line_allowance(ac, Syntax::Ubl, &mut a);
+        line.allowances.push(a);
+    }
+    if let Some(item) = child(li, "Item") {
+        for cls in children(item, "CommodityClassification") {
+            let mut c = Classification::default();
+            read_classification(cls, Syntax::Ubl, &mut c);
+            if !c.code.is_empty() { line.classifications.push(c); }
+        }
+        for prop in children(item, "AdditionalItemProperty") {
+            let mut a = ItemAttribute::default();
+            read_item_attr(prop, Syntax::Ubl, &mut a);
+            if !a.name.is_empty() { line.attributes.push(a); }
+        }
+    }
+    for sub in children(li, "SubInvoiceLine") { line.sub_lines.push(read_ubl_line(sub)); }
+    line
 }
 
 fn read_cii_party_ids(party: roxmltree::Node<'_, '_>, out: &mut Vec<IdWithScheme>) {
@@ -288,7 +301,13 @@ pub fn write_xml(inv: &Invoice, format: Format) -> Result<String, String> {
     let is_cn = inv.type_code.trim() == "381";
 
     let mut effective = inv.clone();
-    effective.profile_id = profile.urn().to_string();
+    let keep_xr_sub = profile == Profile::XRechnung && (inv.profile_id.contains("extension:xrechnung") || inv.profile_id.contains("xrechnung:cvd"));
+    if !keep_xr_sub { effective.profile_id = profile.urn().to_string(); }
+    if syn == Syntax::Cii {
+        if let Some(c) = effective.tax_point_date_code.as_deref() {
+            effective.tax_point_date_code = Some(match c { "3" => "5", "35" => "29", "432" => "72", other => other }.into());
+        }
+    }
     if matches!(format, Format::XRechnungCii | Format::XRechnungUbl) && effective.business_process.is_none() {
         effective.business_process = Some("urn:fdc:peppol.eu:2017:poacc:billing:01:1.0".into());
     }
@@ -521,7 +540,8 @@ fn write_ubl_groups(inv: &Invoice, cur: &str, mask: u8, is_cn: bool, root: &mut 
     // BT-110 + BG-23 TaxTotal (document currency) + optional BT-111 TaxTotal (accounting currency)
     if inv.totals.tax_total.is_some() || !inv.taxes.is_empty() {
         let mut tt = XmlNode::new("cac:TaxTotal");
-        if let Some(val) = inv.totals.tax_total { tt.set_text("cbc:TaxAmount", &fmt_dec(val), Some(cur), syn); }
+        let val = inv.totals.tax_total.unwrap_or_else(|| inv.taxes.iter().map(|t| t.tax_amount).sum());
+        tt.set_text("cbc:TaxAmount", &fmt_dec(val), Some(cur), syn);
         for tax in &inv.taxes {
             let mut sub = XmlNode::new("cac:TaxSubtotal");
             write_tax(tax, syn, cur, mask, &mut sub);
@@ -536,37 +556,49 @@ fn write_ubl_groups(inv: &Invoice, cur: &str, mask: u8, is_cn: bool, root: &mut 
         root.children.push(tt2);
     }
 
-    for line in &inv.lines {
-        let mut ln = XmlNode::new(if is_cn { "cac:CreditNoteLine" } else { "cac:InvoiceLine" });
-        ln.is_credit_note = is_cn;
-        write_line(line, syn, cur, mask, &mut ln);
-        // UBL Price/AllowanceCharge requires Amount if BaseAmount (gross_price) is set
-        if let (Some(gp), None) = (line.gross_price, line.price_discount) {
-            let diff = (gp - line.net_price).max(Decimal::ZERO);
-            ln.set_text("cac:Price/cac:AllowanceCharge[cbc:ChargeIndicator=false]/cbc:Amount", &fmt_dec(diff), Some(cur), syn);
-        }
-        ln.set_text("cac:Item/cac:ClassifiedTaxCategory/cac:TaxScheme/cbc:ID", "VAT", None, syn);
-        for ac in &line.allowances {
-            let mut n = XmlNode::new("cac:AllowanceCharge");
-            n.set_text("cbc:ChargeIndicator", if ac.is_charge { "true" } else { "false" }, None, syn);
-            write_line_allowance(ac, syn, cur, mask, &mut n);
-            ln.children.push(n);
-        }
-        if !line.classifications.is_empty() || !line.attributes.is_empty() {
-            let item = ln.ensure_path("cac:Item");
-            for c in &line.classifications {
-                let mut cn = XmlNode::new("cac:CommodityClassification");
-                write_classification(c, syn, cur, mask, &mut cn);
-                item.children.push(cn);
-            }
-            for a in &line.attributes {
-                let mut an = XmlNode::new("cac:AdditionalItemProperty");
-                write_item_attr(a, syn, cur, mask, &mut an);
-                item.children.push(an);
-            }
-        }
-        root.children.push(ln);
+    for tp in &inv.third_party_payments {
+        let mut n = XmlNode::new("cac:PrepaidPayment");
+        n.set_text("cbc:ID", &tp.id, None, syn);
+        n.set_text("cbc:PaidAmount", &fmt_dec(tp.amount), Some(cur), syn);
+        n.set_text("cbc:InstructionID", &tp.description, None, syn);
+        root.children.push(n);
     }
+
+    let line_tag = if is_cn { "cac:CreditNoteLine" } else { "cac:InvoiceLine" };
+    for line in &inv.lines { root.children.push(write_ubl_line(line, line_tag, cur, mask, is_cn)); }
+}
+
+fn write_ubl_line(line: &Line, tag: &str, cur: &str, mask: u8, is_cn: bool) -> XmlNode {
+    let syn = Syntax::Ubl;
+    let mut ln = XmlNode::new(tag);
+    ln.is_credit_note = is_cn;
+    write_line(line, syn, cur, mask, &mut ln);
+    if let (Some(gp), None) = (line.gross_price, line.price_discount) {
+        let diff = (gp - line.net_price).max(Decimal::ZERO);
+        ln.set_text("cac:Price/cac:AllowanceCharge[cbc:ChargeIndicator=false]/cbc:Amount", &fmt_dec(diff), Some(cur), syn);
+    }
+    ln.set_text("cac:Item/cac:ClassifiedTaxCategory/cac:TaxScheme/cbc:ID", "VAT", None, syn);
+    for ac in &line.allowances {
+        let mut n = XmlNode::new("cac:AllowanceCharge");
+        n.set_text("cbc:ChargeIndicator", if ac.is_charge { "true" } else { "false" }, None, syn);
+        write_line_allowance(ac, syn, cur, mask, &mut n);
+        ln.children.push(n);
+    }
+    if !line.classifications.is_empty() || !line.attributes.is_empty() {
+        let item = ln.ensure_path("cac:Item");
+        for c in &line.classifications {
+            let mut cn = XmlNode::new("cac:CommodityClassification");
+            write_classification(c, syn, cur, mask, &mut cn);
+            item.children.push(cn);
+        }
+        for a in &line.attributes {
+            let mut an = XmlNode::new("cac:AdditionalItemProperty");
+            write_item_attr(a, syn, cur, mask, &mut an);
+            item.children.push(an);
+        }
+    }
+    for sub in &line.sub_lines { ln.children.push(write_ubl_line(sub, "cac:SubInvoiceLine", cur, mask, false)); }
+    ln
 }
 
 fn write_cii_party_ids(ids: &[IdWithScheme], party: &mut XmlNode) { for id in ids { write_cii_single_id(&id.value, id.scheme.as_deref(), party); } }
@@ -898,7 +930,7 @@ fn xsd_order(parent: &str) -> Option<&'static [&'static str]> {
             "cac:BillingReference", "cac:DespatchDocumentReference", "cac:ReceiptDocumentReference", "cac:OriginatorDocumentReference",
             "cac:ContractDocumentReference", "cac:AdditionalDocumentReference", "cac:ProjectReference", "cac:AccountingSupplierParty",
             "cac:AccountingCustomerParty", "cac:PayeeParty", "cac:TaxRepresentativeParty", "cac:Delivery", "cac:PaymentMeans", "cac:PaymentTerms",
-            "cac:AllowanceCharge", "cac:TaxTotal", "cac:LegalMonetaryTotal", "cac:InvoiceLine",
+            "cac:PrepaidPayment", "cac:AllowanceCharge", "cac:TaxTotal", "cac:LegalMonetaryTotal", "cac:InvoiceLine",
         ],
         "ubl:CreditNote" => &[
             "cbc:CustomizationID", "cbc:ProfileID", "cbc:ID", "cbc:IssueDate", "cbc:TaxPointDate", "cbc:CreditNoteTypeCode", "cbc:Note",
@@ -945,10 +977,11 @@ fn xsd_order(parent: &str) -> Option<&'static [&'static str]> {
             "cbc:LineExtensionAmount", "cbc:TaxExclusiveAmount", "cbc:TaxInclusiveAmount", "cbc:AllowanceTotalAmount", "cbc:ChargeTotalAmount",
             "cbc:PrepaidAmount", "cbc:PayableRoundingAmount", "cbc:PayableAmount",
         ],
-        "cac:InvoiceLine" | "cac:CreditNoteLine" => &[
+        "cac:InvoiceLine" | "cac:CreditNoteLine" | "cac:SubInvoiceLine" => &[
             "cbc:ID", "cbc:Note", "cbc:InvoicedQuantity", "cbc:CreditedQuantity", "cbc:LineExtensionAmount", "cbc:AccountingCost", "cac:InvoicePeriod",
-            "cac:OrderLineReference", "cac:DocumentReference", "cac:AllowanceCharge", "cac:Item", "cac:Price",
+            "cac:OrderLineReference", "cac:DocumentReference", "cac:AllowanceCharge", "cac:Item", "cac:Price", "cac:SubInvoiceLine",
         ],
+        "cac:PrepaidPayment" => &["cbc:ID", "cbc:PaidAmount", "cbc:InstructionID"],
         "cac:Item" => &[
             "cbc:Description", "cbc:Name", "cac:BuyersItemIdentification", "cac:SellersItemIdentification", "cac:StandardItemIdentification",
             "cac:OriginCountry", "cac:CommodityClassification", "cac:ClassifiedTaxCategory", "cac:AdditionalItemProperty",

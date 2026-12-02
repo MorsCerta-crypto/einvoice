@@ -68,16 +68,33 @@ pub fn validate_bytes(data: &[u8]) -> Result<ValidationReport, String> {
         (Syntax::Cii, Profile::XRechnung) => {
             run_schema(en16931_cii(), &xml, &mut report)?;
             run_schema(xr_cii(), &xml, &mut report)?;
+            apply_xr_custom_levels(&inv.profile_id, syn, inv.type_code.trim() == "381", &mut report);
         }
         (Syntax::Ubl, Profile::XRechnung) => {
             run_schema(en16931_ubl(), &xml, &mut report)?;
             run_schema(xr_ubl(), &xml, &mut report)?;
+            apply_xr_custom_levels(&inv.profile_id, syn, inv.type_code.trim() == "381", &mut report);
         }
         (Syntax::Cii, p) => run_schema(zugferd_schema(p), &xml, &mut report)?,
         (Syntax::Ubl, _) => run_schema(en16931_ubl(), &xml, &mut report)?,
     }
 
     Ok(report)
+}
+
+/// Applies KoSIT XRechnung 3.0.2 scenario `<customLevel>` overrides (CIUS, Extension, CVD).
+fn apply_xr_custom_levels(profile_id: &str, syn: Syntax, is_cn: bool, report: &mut ValidationReport) {
+    let is_ext = profile_id.contains("extension:xrechnung");
+    let is_cvd = profile_id.contains("xrechnung:cvd");
+    for f in &mut report.findings {
+        let id = f.id.as_str();
+        let downgrade = matches!(id, "BR-CL-21" | "BR-CL-23" | "CII-SR-475" | "CII-SR-476")
+            || (is_ext && matches!(id, "BR-CL-10" | "BR-CL-11" | "BR-CL-24" | "BR-CL-25" | "BR-CL-26" | "UBL-CR-470" | "UBL-CR-646"))
+            || (is_ext && syn == Syntax::Ubl && id == "BR-CO-16") || (is_cvd && id == "BR-CL-13");
+        let upgrade = (syn == Syntax::Cii && matches!(id, "CII-SR-452" | "CII-SR-453" | "CII-SR-454" | "CII-SR-465" | "CII-SR-466"))
+            || (syn == Syntax::Ubl && !is_ext && (!is_cn || is_cvd) && id == "UBL-CR-646");
+        if downgrade { f.severity = Severity::Warning; } else if upgrade { f.severity = Severity::Fatal; }
+    }
 }
 
 fn en16931_cii() -> &'static Schema {
@@ -219,7 +236,15 @@ fn translate_xsl_body(node: roxmltree::Node<'_, '_>, params: &mut Vec<String>) -
                 } else { format!("'{}'", ch.text().unwrap_or("").replace('\'', "''")) };
                 lets.push((n.to_string(), val));
             }
-            "sequence" => { ret = ch.attribute("select").map(|s| s.trim().to_string()); }
+            "sequence" => {
+                ret = ch.attribute("select").map(|s| {
+                    let s = s.trim();
+                    if let Some((lhs, rhs)) = s.split_once(" and ") {
+                        if lhs.contains("$XR-IBAN-REGEX") { return format!("if ({lhs}) then ({rhs}) else false()"); }
+                    }
+                    s.to_string()
+                });
+            }
             "choose" => {
                 let mut expr = String::new();
                 let mut otherwise = "false()".to_string();

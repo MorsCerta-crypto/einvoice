@@ -13,6 +13,11 @@ impl Profile {
         }
     }
 
+    pub const XRECHNUNG_EXTENSION_URN: &'static str =
+        "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0#conformant#urn:xeinkauf.de:kosit:extension:xrechnung_3.0";
+    pub const XRECHNUNG_CVD_URN: &'static str =
+        "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0#compliant#urn:xeinkauf.de:kosit:xrechnung:cvd_0.9";
+
     pub const fn urn(self) -> &'static str {
         match self {
             Self::Minimum => "urn:factur-x.eu:1p0:minimum", Self::BasicWl => "urn:factur-x.eu:1p0:basicwl",
@@ -97,11 +102,15 @@ pub struct Invoice {
     pub taxes: Vec<TaxBreakdown>,
     pub totals: Totals,
     pub lines: Vec<Line>,
+    pub third_party_payments: Vec<ThirdPartyPayment>,
     pub ext: Option<Box<ExtendedDoc>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Note { pub subject_code: Option<String>, pub content: String }
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ThirdPartyPayment { pub id: String, pub amount: Decimal, pub description: String }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PrecedingInvoice { pub id: String, pub issue_date: Option<String> }
@@ -181,7 +190,7 @@ pub struct Line {
     pub base_quantity: Option<Decimal>, pub base_quantity_unit: Option<String>, pub tax_category: String, pub tax_rate: Option<Decimal>, pub item_name: String,
     pub item_description: Option<String>, pub seller_item_id: Option<String>, pub buyer_item_id: Option<String>, pub standard_item_id: Option<String>,
     pub standard_item_scheme: Option<String>, pub origin_country: Option<String>, pub allowances: Vec<LineAllowanceCharge>,
-    pub classifications: Vec<Classification>, pub attributes: Vec<ItemAttribute>, pub ext: Option<Box<ExtendedLine>>
+    pub classifications: Vec<Classification>, pub attributes: Vec<ItemAttribute>, pub sub_lines: Vec<Line>, pub ext: Option<Box<ExtendedLine>>
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -220,18 +229,22 @@ impl Invoice {
             let signed = if ac.is_charge { charge_sum += ac.amount; ac.amount } else { allow_sum += ac.amount; -ac.amount };
             *by_tax.entry((ac.tax_category.clone(), ac.tax_rate)).or_default() += signed;
         }
+        let prev_ex: BTreeMap<String, (Option<String>, Option<String>)> =
+            self.taxes.iter().map(|t| (t.category.clone(), (t.exemption_reason.clone(), t.exemption_code.clone()))).collect();
         let mut tax_sum = Decimal::ZERO;
         self.taxes = by_tax.into_iter().map(|((category, rate), basis)| {
             let basis = basis.round_dp(2);
             let tax = rate.map_or(Decimal::ZERO, |r| (basis * r / Decimal::from(100)).round_dp(2));
             tax_sum += tax;
-            TaxBreakdown { taxable_amount: basis, tax_amount: tax, category, rate, exemption_reason: None, exemption_code: None }
+            let (exemption_reason, exemption_code) = prev_ex.get(&category).cloned().unwrap_or((None, None));
+            TaxBreakdown { taxable_amount: basis, tax_amount: tax, category, rate, exemption_reason, exemption_code }
         }).collect();
 
         let line_total = line_sum.round_dp(2);
         let tax_basis = (line_total - allow_sum.round_dp(2) + charge_sum.round_dp(2)).round_dp(2);
         let grand = (tax_basis + tax_sum).round_dp(2);
-        let due = (grand - self.totals.prepaid_total.unwrap_or(Decimal::ZERO) + self.totals.rounding_amount.unwrap_or(Decimal::ZERO)).round_dp(2);
+        let tp_sum: Decimal = self.third_party_payments.iter().map(|p| p.amount).sum();
+        let due = (grand - self.totals.prepaid_total.unwrap_or(Decimal::ZERO) + self.totals.rounding_amount.unwrap_or(Decimal::ZERO) + tp_sum).round_dp(2);
 
         self.totals.line_total = line_total;
         self.totals.allowance_total = (allow_sum > Decimal::ZERO).then(|| allow_sum.round_dp(2));

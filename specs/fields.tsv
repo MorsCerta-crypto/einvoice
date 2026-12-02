@@ -120,7 +120,7 @@ attachment	BT-125-2	filename	EN|EXT|XR	opt_attr(filename)	ram:AttachmentBinaryOb
 # --- Payment Means (BG-16..BG-19) ---
 payment	BT-81	type_code	BWL|BAS|EN|EXT|XR	str	ram:TypeCode	cbc:PaymentMeansCode
 payment	BT-82	text	EN|EXT|XR	opt	ram:Information	cbc:PaymentMeansCode@name
-payment	BT-84	iban	BWL|BAS|EN|EXT|XR	opt	ram:PayeePartyCreditorFinancialAccount/ram:IBANID	cac:PayeeFinancialAccount/cbc:ID
+payment	BT-84	iban	BWL|BAS|EN|EXT|XR	opt	ram:PayeePartyCreditorFinancialAccount/ram:IBANID|ram:PayeePartyCreditorFinancialAccount/ram:ProprietaryID	cac:PayeeFinancialAccount/cbc:ID
 payment	BT-85	account_name	EN|EXT|XR	opt	ram:PayeePartyCreditorFinancialAccount/ram:AccountName	cac:PayeeFinancialAccount/cbc:Name
 payment	BT-86	bic	EN|EXT|XR	opt	ram:PayeeSpecifiedCreditorFinancialInstitution/ram:BICID	cac:PayeeFinancialAccount/cac:FinancialInstitutionBranch/cbc:ID
 payment	BT-87	card_pan	EN|EXT|XR	opt	ram:ApplicableTradeSettlementFinancialCard/ram:ID	cac:CardAccount/cbc:PrimaryAccountNumberID

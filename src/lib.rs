@@ -17,7 +17,7 @@ pub mod validate;
 pub use codec::{FIELD_SPECS, FieldSpec, Syntax};
 pub use model::{
     Address, AllowanceCharge, Attachment, Classification, Delivery, ExtendedDoc, ExtendedLine, Format, IdWithScheme, Invoice, ItemAttribute, Line,
-    LineAllowanceCharge, Note, Party, Payee, PaymentMeans, PrecedingInvoice, Profile, TaxBreakdown, TaxRep, Totals,
+    LineAllowanceCharge, Note, Party, Payee, PaymentMeans, PrecedingInvoice, Profile, TaxBreakdown, TaxRep, ThirdPartyPayment, Totals,
 };
 pub use validate::{Finding, Severity, ValidationReport};
 
