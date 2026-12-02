@@ -1,3 +1,4 @@
+#![cfg(feature = "validate")]
 use einvoice::{Address, AllowanceCharge, Attachment, Delivery, Format, Invoice, Line, LineAllowanceCharge, Party, PaymentMeans, Profile};
 use proptest::{prelude::*, strategy::ValueTree, test_runner::TestRunner};
 use rust_decimal::Decimal;

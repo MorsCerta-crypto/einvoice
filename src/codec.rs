@@ -1,27 +1,30 @@
-use crate::model::*;
+use crate::{Error, model::*};
 use quick_xml::{Writer, events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event}};
 use rust_decimal::Decimal;
 use std::io::Cursor;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Syntax { Cii, Ubl }
 
 include!(concat!(env!("OUT_DIR"), "/fields_gen.rs"));
 
 /// Detect XML syntax (`CrossIndustryInvoice` => CII, `Invoice`/`CreditNote` => UBL).
-pub fn detect_syntax(xml: &str) -> Result<Syntax, String> {
-    let doc = roxmltree::Document::parse(xml).map_err(|e| format!("XML parse error: {e}"))?;
+pub fn detect_syntax(xml: &str) -> crate::Result<Syntax> {
+    let doc = roxmltree::Document::parse(xml).map_err(|e| Error::Xml(e.to_string()))?;
     match doc.root_element().tag_name().name() {
-        "CrossIndustryInvoice" => Ok(Syntax::Cii), "Invoice" | "CreditNote" => Ok(Syntax::Ubl), other => Err(format!("Unsupported XML root element: <{other}>"))
+        "CrossIndustryInvoice" => Ok(Syntax::Cii), "Invoice" | "CreditNote" => Ok(Syntax::Ubl),
+        other => Err(Error::UnsupportedFormat(format!("XML root element <{other}>")))
     }
 }
 
 /// Read any CII or UBL XML into the canonical `Invoice` model using `specs/fields.tsv`.
-pub fn read_xml(xml: &str) -> Result<Invoice, String> {
-    let doc = roxmltree::Document::parse(xml).map_err(|e| format!("XML parse error: {e}"))?;
+pub fn read_xml(xml: &str) -> crate::Result<Invoice> {
+    let doc = roxmltree::Document::parse(xml).map_err(|e| Error::Xml(e.to_string()))?;
     let root = doc.root_element();
     let syn = match root.tag_name().name() {
-        "CrossIndustryInvoice" => Syntax::Cii, "Invoice" | "CreditNote" => Syntax::Ubl, other => return Err(format!("Unsupported XML root element: <{other}>"))
+        "CrossIndustryInvoice" => Syntax::Cii, "Invoice" | "CreditNote" => Syntax::Ubl,
+        other => return Err(Error::UnsupportedFormat(format!("XML root element <{other}>")))
     };
 
     let mut inv = Invoice::default();
@@ -293,7 +296,7 @@ fn read_cii_single_id(party: roxmltree::Node<'_, '_>) -> (Option<String>, Option
 }
 
 /// Write a canonical `Invoice` into CII or UBL XML using `specs/fields.tsv` + XSD ordering.
-pub fn write_xml(inv: &Invoice, format: Format) -> Result<String, String> {
+pub fn write_xml(inv: &Invoice, format: Format) -> crate::Result<String> {
     let syn = match format { Format::XRechnungCii | Format::Zugferd(_) => Syntax::Cii, Format::XRechnungUbl | Format::En16931Ubl => Syntax::Ubl };
     let profile = format.profile();
     let mask = profile.mask();
@@ -338,9 +341,9 @@ pub fn write_xml(inv: &Invoice, format: Format) -> Result<String, String> {
 
     root.sort_xsd();
     let mut w = Writer::new_with_indent(Cursor::new(Vec::new()), b' ', 2);
-    w.write_event(Event::Decl(BytesDecl::new("1.0", Some("UTF-8"), None))).map_err(|e| e.to_string())?;
-    root.write_to(&mut w).map_err(|e| e.to_string())?;
-    String::from_utf8(w.into_inner().into_inner()).map_err(|e| e.to_string())
+    w.write_event(Event::Decl(BytesDecl::new("1.0", Some("UTF-8"), None))).map_err(|e| Error::Xml(e.to_string()))?;
+    root.write_to(&mut w).map_err(|e| Error::Xml(e.to_string()))?;
+    String::from_utf8(w.into_inner().into_inner()).map_err(|e| Error::Xml(e.to_string()))
 }
 
 fn write_cii_groups(inv: &Invoice, cur: &str, mask: u8, root: &mut XmlNode) {

@@ -1,7 +1,6 @@
 //! Compact pure-Rust XSD structural & lexical validator for CII D16B, Factur-X 1.09.2, and UBL 2.1.
 
-use crate::model::Profile;
-use crate::validate::{Finding, Severity, ValidationReport};
+use crate::{Error, model::Profile, validate::{Finding, Severity, ValidationReport}};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BaseKind { Any, Decimal, Date, Time, DateTime, Boolean, Base64 }
@@ -16,8 +15,8 @@ const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// Validate XML structure, element ordering, cardinality, attributes, and XSD lexical base types.
 /// Returns `Ok(true)` if structurally valid, or `Ok(false)` after recording `XSD-*` fatal findings.
-pub fn validate_xml(xml: &str, profile: Profile, report: &mut ValidationReport) -> Result<bool, String> {
-    let doc = roxmltree::Document::parse(xml).map_err(|e| format!("XML parse error: {e}"))?;
+pub fn validate_xml(xml: &str, profile: Profile, report: &mut ValidationReport) -> crate::Result<bool> {
+    let doc = roxmltree::Document::parse(xml).map_err(|e| Error::Xml(e.to_string()))?;
     let root = doc.root_element();
     let (exp_ns, exp_name, root_ty) = select_root(root.tag_name().name(), profile);
 

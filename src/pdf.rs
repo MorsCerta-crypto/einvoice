@@ -1,4 +1,5 @@
-use crate::{model::Profile, validate::{Finding, Severity}};
+#[cfg(feature = "validate")] use crate::validate::{Finding, Severity};
+use crate::{Error, model::Profile};
 use lopdf::{Document, Object, Stream, StringFormat, dictionary};
 
 const KNOWN_XML_NAMES: &[&str] = &["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml", "ZUGFeRD-invoice.xml"];
@@ -6,20 +7,24 @@ const KNOWN_XML_NAMES: &[&str] = &["factur-x.xml", "zugferd-invoice.xml", "xrech
 pub fn is_pdf(data: &[u8]) -> bool { data.starts_with(b"%PDF-") }
 
 /// Extract the embedded ZUGFeRD/Factur-X/XRechnung XML from a hybrid PDF.
-pub fn extract_xml(pdf_bytes: &[u8]) -> Result<String, String> { let (xml, _) = extract_and_check_carrier(pdf_bytes)?; Ok(xml) }
+pub fn extract_xml(pdf_bytes: &[u8]) -> crate::Result<String> { Ok(extract_raw(pdf_bytes)?.0) }
 
 /// Extract embedded XML and run ZUGFeRD/Factur-X hybrid PDF carrier checks.
-pub fn extract_and_check_carrier(pdf_bytes: &[u8]) -> Result<(String, Vec<Finding>), String> {
-    let doc = Document::load_mem(pdf_bytes).map_err(|e| format!("PDF parse error: {e}"))?;
-    let mut findings = Vec::new();
+#[cfg(feature = "validate")]
+pub fn extract_and_check_carrier(pdf_bytes: &[u8]) -> crate::Result<(String, Vec<Finding>)> {
+    let (xml, issues) = extract_raw(pdf_bytes)?;
+    let findings = issues.into_iter().map(|(id, message, ctx)| Finding { id: id.into(), severity: Severity::Fatal, message, context: ctx.into() }).collect();
+    Ok((xml, findings))
+}
+
+fn extract_raw(pdf_bytes: &[u8]) -> crate::Result<(String, Vec<(&'static str, String, &'static str)>)> {
+    let doc = Document::load_mem(pdf_bytes).map_err(|e| Error::Pdf(format!("PDF parse error: {e}")))?;
+    let mut issues = Vec::new();
     let mut found_xml: Option<(String, String)> = None;
 
     // 1. Check /Catalog -> /AF array and /Names -> /EmbeddedFiles
-    let catalog = doc.catalog().map_err(|e| format!("PDF catalog error: {e}"))?;
-    if catalog.get(b"AF").is_err() {
-        findings.push(Finding { id: "FX-PDF-AF".into(), severity: Severity::Fatal,
-            message: "PDF catalog is missing required /AF (Associated Files) array.".into(), context: "PDF/Catalog".into() });
-    }
+    let catalog = doc.catalog().map_err(|e| Error::Pdf(format!("PDF catalog error: {e}")))?;
+    if catalog.get(b"AF").is_err() { issues.push(("FX-PDF-AF", "PDF catalog is missing required /AF (Associated Files) array.".into(), "PDF/Catalog")); }
 
     // Walk /Filespec objects for known e-invoice XML filenames
     for (_id, obj) in &doc.objects {
@@ -31,45 +36,42 @@ pub fn extract_and_check_carrier(pdf_bytes: &[u8]) -> Result<(String, Vec<Findin
         if !KNOWN_XML_NAMES.iter().any(|k| k.eq_ignore_ascii_case(&fname)) { continue; }
 
         if dict.get(b"AFRelationship").is_err() {
-            findings.push(Finding { id: "FX-PDF-AFREL".into(), severity: Severity::Fatal,
-                message: format!("Embedded filespec `{fname}` is missing /AFRelationship."), context: "PDF/Filespec".into() });
+            issues.push(("FX-PDF-AFREL", format!("Embedded filespec `{fname}` is missing /AFRelationship."), "PDF/Filespec"));
         }
-        let ef_obj = dict.get(b"EF").map_err(|e| format!("Missing /EF dictionary for {fname}: {e}"))?;
+        let ef_obj = dict.get(b"EF").map_err(|e| Error::Pdf(format!("Missing /EF dictionary for {fname}: {e}")))?;
         let ef_dict = match ef_obj {
-            Object::Reference(r) => doc.get_dictionary(*r).map_err(|e| format!("Bad /EF ref for {fname}: {e}"))?, Object::Dictionary(d) => d,
-            _ => return Err(format!("Unexpected /EF type for {fname}"))
+            Object::Reference(r) => doc.get_dictionary(*r).map_err(|e| Error::Pdf(format!("Bad /EF ref for {fname}: {e}")))?, Object::Dictionary(d) => d,
+            _ => return Err(Error::Pdf(format!("Unexpected /EF type for {fname}")))
         };
 
-        let stream_ref =
-            ef_dict.get(b"UF").or_else(|_| ef_dict.get(b"F")).and_then(|o| o.as_reference()).map_err(|e| format!("Missing embedded stream ref: {e}"))?;
-        let stream = doc.get_object(stream_ref).and_then(|o| o.as_stream()).map_err(|e| format!("Invalid embedded stream: {e}"))?;
+        let stream_ref = ef_dict.get(b"UF").or_else(|_| ef_dict.get(b"F")).and_then(|o| o.as_reference())
+            .map_err(|e| Error::Pdf(format!("Missing embedded stream ref: {e}")))?;
+        let stream = doc.get_object(stream_ref).and_then(|o| o.as_stream()).map_err(|e| Error::Pdf(format!("Invalid embedded stream: {e}")))?;
         let raw = stream.decompressed_content().unwrap_or_else(|_| stream.content.clone());
-        let xml = String::from_utf8(raw).map_err(|e| format!("Embedded XML is not valid UTF-8: {e}"))?;
+        let xml = String::from_utf8(raw).map_err(|e| Error::Xml(format!("Embedded XML is not valid UTF-8: {e}")))?;
         found_xml = Some((fname, xml));
         break;
     }
 
-    let (_fname, xml) = found_xml.ok_or_else(|| "No embedded ZUGFeRD/Factur-X/XRechnung XML found in PDF".to_string())?;
+    let (_fname, xml) = found_xml.ok_or_else(|| Error::Pdf("No embedded ZUGFeRD/Factur-X/XRechnung XML found in PDF".into()))?;
 
     // 2. Check XMP metadata presence & Factur-X/ZUGFeRD declaration
     match catalog.get(b"Metadata").and_then(|o| o.as_reference()).and_then(|r| doc.get_object(r)).and_then(|o| o.as_stream()) {
         Ok(meta) => {
             let xmp = String::from_utf8_lossy(&meta.decompressed_content().unwrap_or_else(|_| meta.content.clone())).into_owned();
             if !xmp.contains("factur-x") && !xmp.contains("zugferd") {
-                findings.push(Finding { id: "FX-PDF-XMP".into(), severity: Severity::Fatal,
-                    message: "PDF XMP metadata is missing Factur-X / ZUGFeRD extension schema.".into(), context: "PDF/Metadata".into() });
+                issues.push(("FX-PDF-XMP", "PDF XMP metadata is missing Factur-X / ZUGFeRD extension schema.".into(), "PDF/Metadata"));
             }
         }
-        Err(_) => findings.push(Finding { id: "FX-PDF-META".into(), severity: Severity::Fatal,
-            message: "PDF catalog is missing required /Metadata XMP stream.".into(), context: "PDF/Catalog".into() }),
+        Err(_) => issues.push(("FX-PDF-META", "PDF catalog is missing required /Metadata XMP stream.".into(), "PDF/Catalog")),
     }
 
-    Ok((xml, findings))
+    Ok((xml, issues))
 }
 
 /// Embed a ZUGFeRD/Factur-X CII XML into a base PDF (adds `/EmbeddedFiles`, `/AF`, `/AFRelationship`, and Factur-X XMP).
-pub fn embed_xml(base_pdf: &[u8], xml: &str, profile: Profile) -> Result<Vec<u8>, String> {
-    let mut doc = Document::load_mem(base_pdf).map_err(|e| format!("Base PDF parse error: {e}"))?;
+pub fn embed_xml(base_pdf: &[u8], xml: &str, profile: Profile) -> crate::Result<Vec<u8>> {
+    let mut doc = Document::load_mem(base_pdf).map_err(|e| Error::Pdf(format!("Base PDF parse error: {e}")))?;
     let filename = if profile == Profile::XRechnung { "xrechnung.xml" } else { "factur-x.xml" };
     let af_rel = match profile { Profile::Minimum | Profile::BasicWl => "Data", _ => "Alternative" };
 
@@ -107,13 +109,13 @@ pub fn embed_xml(base_pdf: &[u8], xml: &str, profile: Profile) -> Result<Vec<u8>
     }, xmp.into_bytes()));
 
     // 5. Wire into /Catalog
-    let catalog = doc.catalog_mut().map_err(|e| format!("PDF catalog error: {e}"))?;
+    let catalog = doc.catalog_mut().map_err(|e| Error::Pdf(format!("PDF catalog error: {e}")))?;
     catalog.set("Names", names_id);
     catalog.set("AF", vec![Object::Reference(filespec_id)]);
     catalog.set("Metadata", xmp_id);
 
     let mut out = Vec::new();
-    doc.save_to(&mut out).map_err(|e| format!("PDF save error: {e}"))?;
+    doc.save_to(&mut out).map_err(|e| Error::Pdf(format!("PDF save error: {e}")))?;
     Ok(out)
 }
 

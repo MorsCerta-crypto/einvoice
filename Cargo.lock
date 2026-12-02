@@ -419,6 +419,7 @@ dependencies = [
  "quick-xml",
  "roxmltree",
  "rust_decimal",
+ "serde",
  "xee-xpath",
  "xot",
 ]

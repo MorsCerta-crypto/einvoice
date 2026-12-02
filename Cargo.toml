@@ -10,13 +10,26 @@ repository = "https://github.com/MorsCerta-crypto/einvoice"
 test = false
 doctest = false
 
+[features]
+default = ["validate"]
+validate = ["dep:xee-xpath", "dep:xot"]
+serde = ["dep:serde", "rust_decimal/serde"]
+
 [dependencies]
 quick-xml = "0.42"
 roxmltree = "0.21"
 rust_decimal = "1.43"
-xee-xpath = "0.1.5"
-xot = "0.31"
 lopdf = "0.47"
+xee-xpath = { version = "0.1.5", optional = true }
+xot = { version = "0.31", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+
+[build-dependencies]
+roxmltree = "0.21"
 
 [dev-dependencies]
 proptest = "1"
+
+[[bench]]
+name = "bench"
+harness = false

@@ -1,3 +1,4 @@
+#![cfg(feature = "validate")]
 use einvoice::{Address, ExtendedDoc, ExtendedLine, Format, Invoice, Line, Party, PaymentMeans, Profile};
 use rust_decimal::Decimal;
 use std::{collections::BTreeSet, fs, path::{Path, PathBuf}};

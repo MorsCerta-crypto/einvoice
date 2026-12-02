@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 
 /// Target e-invoice profile (maps 1:1 to `specs/fields.tsv` bitflags).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Profile { Minimum, BasicWl, Basic, En16931, Extended, XRechnung }
 
 impl Profile {
@@ -48,6 +49,7 @@ impl Profile {
 
 /// Output XML syntax & profile combination.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Format { XRechnungCii, XRechnungUbl, Zugferd(Profile), En16931Ubl }
 
 impl Format {
@@ -57,9 +59,13 @@ impl Format {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct IdWithScheme { pub value: String, pub scheme: Option<String> }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct Invoice {
     pub profile_id: String,
     pub business_process: Option<String>,
@@ -107,21 +113,31 @@ pub struct Invoice {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct Note { pub subject_code: Option<String>, pub content: String }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct ThirdPartyPayment { pub id: String, pub amount: Decimal, pub description: String }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct PrecedingInvoice { pub id: String, pub issue_date: Option<String> }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct Attachment {
     pub id: String, pub description: Option<String>, pub uri: Option<String>, pub data_base64: Option<String>, pub mime_code: Option<String>,
     pub filename: Option<String>
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct Party {
     pub name: String, pub trading_name: Option<String>, pub ids: Vec<IdWithScheme>, pub legal_id: Option<String>, pub legal_id_scheme: Option<String>,
     pub vat_id: Option<String>, pub tax_id: Option<String>, pub legal_form: Option<String>, pub endpoint: Option<String>, pub endpoint_scheme: Option<String>,
@@ -129,47 +145,65 @@ pub struct Party {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct Payee {
     pub name: Option<String>, pub id: Option<String>, pub id_scheme: Option<String>, pub legal_id: Option<String>, pub legal_id_scheme: Option<String>
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct TaxRep { pub name: Option<String>, pub vat_id: Option<String>, pub address: Address }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct Delivery { pub name: Option<String>, pub location_id: Option<String>, pub location_scheme: Option<String>, pub address: Address }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct Address {
     pub line1: Option<String>, pub line2: Option<String>, pub line3: Option<String>, pub city: Option<String>, pub postcode: Option<String>,
     pub subdivision: Option<String>, pub country: String
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct PaymentMeans {
     pub type_code: String, pub text: Option<String>, pub iban: Option<String>, pub account_name: Option<String>, pub bic: Option<String>,
     pub card_pan: Option<String>, pub card_holder: Option<String>, pub card_network: Option<String>, pub debited_iban: Option<String>
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct AllowanceCharge {
     pub is_charge: bool, pub amount: Decimal, pub base_amount: Option<Decimal>, pub percent: Option<Decimal>, pub tax_category: String,
     pub tax_rate: Option<Decimal>, pub reason: Option<String>, pub reason_code: Option<String>
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct LineAllowanceCharge {
     pub is_charge: bool, pub amount: Decimal, pub base_amount: Option<Decimal>, pub percent: Option<Decimal>, pub reason: Option<String>,
     pub reason_code: Option<String>
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct TaxBreakdown {
     pub taxable_amount: Decimal, pub tax_amount: Decimal, pub category: String, pub rate: Option<Decimal>, pub exemption_reason: Option<String>,
     pub exemption_code: Option<String>
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct Totals {
     pub line_total: Decimal, pub allowance_total: Option<Decimal>, pub charge_total: Option<Decimal>, pub tax_basis_total: Decimal,
     pub tax_total: Option<Decimal>, pub tax_total_accounting: Option<Decimal>, pub grand_total: Decimal, pub prepaid_total: Option<Decimal>,
@@ -177,12 +211,18 @@ pub struct Totals {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct Classification { pub code: String, pub scheme: Option<String>, pub version: Option<String> }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct ItemAttribute { pub name: String, pub value: String }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct Line {
     pub id: String, pub note: Option<String>, pub invoiced_object_id: Option<String>, pub invoiced_object_scheme: Option<String>, pub quantity: Decimal,
     pub unit_code: String, pub net_amount: Decimal, pub order_line_ref: Option<String>, pub accounting_ref: Option<String>, pub period_start: Option<String>,
@@ -194,6 +234,8 @@ pub struct Line {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct ExtendedDoc {
     pub test_indicator: Option<String>, pub doc_name: Option<String>, pub language_id: Option<String>, pub order_date: Option<String>,
     pub sales_order_date: Option<String>, pub contract_date: Option<String>, pub delivery_note_ref: Option<String>, pub delivery_note_date: Option<String>,
@@ -204,6 +246,8 @@ pub struct ExtendedDoc {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct ExtendedLine {
     pub parent_line_id: Option<String>, pub line_status_code: Option<String>, pub line_status_reason_code: Option<String>, pub order_ref: Option<String>,
     pub order_date: Option<String>, pub quotation_ref: Option<String>, pub quotation_line_ref: Option<String>, pub delivery_note_ref: Option<String>,
