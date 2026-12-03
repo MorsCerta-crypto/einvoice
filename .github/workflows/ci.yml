@@ -49,6 +49,7 @@ jobs:
       - name: Run full differential oracle & fuzz suite
         run: |
           set -o pipefail
+          mkdir -p target
           cargo test --locked --release -- --nocapture | tee target/parity.log
       - name: Update or verify PARITY.md
         run: python3 eval/update_parity.py --input target/parity.log

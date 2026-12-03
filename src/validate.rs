@@ -147,9 +147,9 @@ fn build_static_ctx(namespaces: &[(&str, &str)], vars: &Variables) -> xee_xpath:
 fn eval_sequence(docs: &mut Documents, ctx_node: xot::Node, schema: &'static Schema, vars: &Variables, xpath: &'static str) -> Result<Sequence, String> {
     use std::cell::RefCell;
     thread_local! {
-        static CACHE: RefCell<HashMap<(u64, usize), xee_xpath::query::SequenceQuery>> = RefCell::new(HashMap::new());
+        static CACHE: RefCell<HashMap<(u64, usize, usize), xee_xpath::query::SequenceQuery>> = RefCell::new(HashMap::new());
     }
-    let key = (ctx_hash(schema.id, vars), xpath.as_ptr() as usize);
+    let key = (ctx_hash(schema.id, vars), xpath.as_ptr() as usize, xpath.len());
     let q = CACHE.with(|c| {
         let mut map = c.borrow_mut();
         if let Some(q) = map.get(&key) { return Ok(q.clone()); }
