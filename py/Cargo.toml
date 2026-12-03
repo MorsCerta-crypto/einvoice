@@ -1,0 +1,18 @@
+[package]
+name = "einvoice-py"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+test = false
+doctest = false
+
+[dependencies]
+einvoice = { path = "..", features = ["serde"] }
+pyo3 = { version = "0.24", features = ["extension-module", "abi3-py310"] }
+serde_json = "1"
+
+[build-dependencies]
+pyo3-build-config = "0.24"

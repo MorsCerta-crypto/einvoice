@@ -1,10 +1,21 @@
-[package]
-name = "einvoice"
+[workspace]
+members = ["py"]
+default-members = [".", "py"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
-description = "Concise, spec-driven Rust library for ZUGFeRD and XRechnung (EN 16931) e-invoices."
+
+[package]
+name = "einvoice"
+version.workspace = true
+edition.workspace = true
+description = "Minimal, spec-driven pure-Rust library for ZUGFeRD/Factur-X and XRechnung (EN 16931) e-invoices with Python bindings."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/MorsCerta-crypto/einvoice"
+documentation = "https://MorsCerta-crypto.github.io/einvoice/"
+readme = "README.md"
+include = ["src/**", "specs/**", "tests/**", "benches/**", "build.rs", "LICENSE-MIT", "LICENSE-APACHE", "README.md"]
 
 [lib]
 test = false
@@ -33,3 +44,28 @@ proptest = "1"
 [[bench]]
 name = "bench"
 harness = false
+
+[profile.test]
+inherits = "release"
+
+[profile.release]
+lto = false
+codegen-units = 16
+
+[profile.release.package.einvoice]
+incremental = true
+
+[profile.release.package.einvoice-py]
+incremental = true
+
+[profile.dist]
+inherits = "release"
+lto = "thin"
+incremental = false
+strip = true
+
+[profile.dist.package.einvoice]
+incremental = false
+
+[profile.dist.package.einvoice-py]
+incremental = false

@@ -1,21 +1,27 @@
 # einvoice
 
-> Minimal, spec-driven pure-Rust library for ZUGFeRD/Factur-X (all 5 profiles) & XRechnung (EN 16931) e-invoices: read, write, convert (CII <-> UBL), embed/extract PDF/A-3b, and validate against compiled XSD grammars + unmodified official ISO Schematrons.
+NB: this file is designed for an LLM reader, not a human. Add it to your LLM's context and ask it to explain.
+
+> Rust library with Python bindings for ZUGFeRD/Factur-X (all 5 profiles) and XRechnung (EN 16931) e-invoices: read, write, convert (CII/UBL), embed/extract PDF/A-3b, and validate against compiled XSD grammars and unmodified official ISO Schematrons.
 
 ## Core Design
-- **Single Source of Truth**: `specs/fields.tsv` declares EN 16931 & ZUGFeRD `EXTENDED` Business Terms (`BT-*`) once with profile bitflags (`MIN|BWL|BAS|EN|EXT|XR`), value kind, CII path, and UBL path.
-- **Build-Time Codegen & Schematron Precompilation**: `build.rs` compiles `specs/fields.tsv` into static read/write dispatchers and (when `feature = "validate"` is enabled) precompiles all 9 official `.sch` files (inlining `<xsl:function>` helpers and `$__codedb`) into static Rust slices with zero runtime XML parsing.
-- **Pure-Rust XSD + Schematron**: `src/schema.rs` validates structure, ordering, cardinality, attributes, and lexical types against `specs/xsd_grammar.rs` before `src/validate.rs` executes ISO Schematron rules in `xee-xpath`.
-- **Optional Features**: `default = ["validate"]` (`--no-default-features` drops `xee-xpath`, `xot`, and ICU completely); optional `serde` enables `Serialize`/`Deserialize` across the model and validation report.
-- **Differential Oracle Eval**: `tests/parity.rs` and `tests/fuzz.rs` prove exact parity against KoSIT v1.6.3, Mustang CLI v2.26.0, and veraPDF 1.30.4 (`eval/Dockerfile`).
+
+- spec table: `specs/fields.tsv` maps EN 16931 and ZUGFeRD `EXTENDED` `BT-*` fields to profile bitflags (`MIN|BWL|BAS|EN|EXT|XR`), value kind, CII path, and UBL path
+- build-time codegen: `build.rs` generates static read/write dispatchers; under `feature = "validate"`, precompiles all 9 official `.sch` files (inlining `<xsl:function>` helpers and `$__codedb`) into static Rust slices
+- validation: `src/schema.rs` checks XSD structure, ordering, cardinality, attributes, and lexical types against `specs/xsd_grammar.rs` before `src/validate.rs` runs ISO Schematrons in `xee-xpath`
+- Cargo features: `default = ["validate"]` (`-p einvoice --no-default-features` drops `xee-xpath`, `xot`, and ICU); optional `serde` adds `Serialize`/`Deserialize` with `#[serde(default)]`
+- Python bindings: `py/` (`einvoice-py`, PyO3 `abi3-py310`) builds `einvoice._native`; `python/einvoice/` wraps it with zero Python runtime deps (`core.py`, `skill.py` pyskill, `fastship` `_modidx.py`); run `cargo develop` after Rust edits
+- differential oracle: `tests/parity.rs` and `tests/fuzz.rs` verify parity against KoSIT v1.6.3, Mustang CLI v2.26.0, and veraPDF 1.30.4 (`eval/Dockerfile`)
 
 ## Files
-- `src/lib.rs`: Typed `Error` (`Xml`, `Pdf`, `Validation`, `UnsupportedFormat`), `Result<T>`, and 5-function public API (`read`, `write`, `convert`, `embed_pdf`, `validate`).
-- `src/model.rs`: Canonical EN 16931 + ZUGFeRD `EXTENDED` (`ExtendedDoc`/`ExtendedLine`) + XRechnung Extension (`Line.sub_lines`, `ThirdPartyPayment`) structs + `Invoice::recalculate()`.
-- `src/codec.rs`: Generic bidirectional XML lens engine (`roxmltree` read + `XmlNode`/`quick-xml` write + canonical XSD element ordering).
-- `src/schema.rs`: Pure-Rust XSD structural & lexical validator (`XSD-*`).
-- `src/validate.rs`: Pure-Rust ISO Schematron executor over build-time static schemas + pointer-keyed query cache + KoSIT `<customLevel>` rules.
-- `src/pdf.rs`: Pure-Rust ZUGFeRD/Factur-X PDF/A-3 hybrid extract, embed (`/AF`, `/EmbeddedFiles`, Factur-X XMP), and carrier checks via `lopdf`.
-- `specs/fields.tsv`, `specs/xsd_grammar.rs`, `specs/schematron/`: Spec tables and unmodified official `.sch` + `*_codedb.xml` files.
-- `tests/api.rs`, `tests/parity.rs`, `tests/fuzz.rs`, `benches/bench.rs`: API/serde tests, differential oracle parity, 500-instance `proptest` fuzzer, and benchmarks.
-- `eval/fetch_oracle.sh`, `eval/Dockerfile`, `eval/gen_xsd.py`, `eval/update_parity.py`: Oracle fetching, Java+veraPDF Docker image, XSD table generator, and `PARITY.md` updater.
+
+- `src/lib.rs`: `Error` (`Xml`, `Pdf`, `Validation`, `UnsupportedFormat`), `Result<T>`, public API (`read`, `write`, `convert`, `embed_pdf`, `validate`)
+- `src/model.rs`: EN 16931, ZUGFeRD `EXTENDED` (`ExtendedDoc`, `ExtendedLine`), XRechnung Extension (`Line.sub_lines`, `ThirdPartyPayment`), `Invoice::recalculate()`
+- `src/codec.rs`: bidirectional XML path-lens engine (`roxmltree`, `quick-xml`, canonical CII/UBL XSD ordering)
+- `src/schema.rs`: pure-Rust XSD structural and lexical validator (`XSD-*`)
+- `src/validate.rs`: ISO Schematron executor over build-time static schemas, `(ctx_hash, ptr, len)` query cache, KoSIT `<customLevel>` rules
+- `src/pdf.rs`: ZUGFeRD/Factur-X PDF/A-3 extract, embed (`/AF`, `/EmbeddedFiles`, Factur-X XMP), carrier checks (`lopdf`)
+- `py/src/lib.rs`: PyO3 `_native` extension (`EinvoiceError` hierarchy, GIL-released JSON/bytes bridge)
+- `python/einvoice/`: `core.py` (Python API), `skill.py` (pyskills entry point), `_modidx.py` (fastship index)
+- `specs/`: `fields.tsv`, `xsd_grammar.rs`, `schematron/` (unmodified official `.sch` and `*_codedb.xml`)
+- `tests/`, `benches/bench.rs`, `eval/`: Rust/Python tests, benchmarks, oracle fetch/Docker/XSD generator/`PARITY.md` updater

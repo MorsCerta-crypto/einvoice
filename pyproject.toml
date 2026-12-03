@@ -1,0 +1,51 @@
+[build-system]
+requires = ["maturin>=1.13,<2.0", "fastws-cli>=0.0.42"]
+build-backend = "fastws.build_backend"
+
+[project]
+name = "einvoice"
+dynamic = ["version"]
+description = "Minimal, spec-driven pure-Rust library for ZUGFeRD/Factur-X and XRechnung (EN 16931) e-invoices with Python bindings."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT OR Apache-2.0"
+authors = [{ name = "Konrad", email = "62557233+MorsCerta-crypto@users.noreply.github.com" }]
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: Implementation :: CPython",
+]
+dependencies = []
+
+[project.optional-dependencies]
+test = ["fastws-cli>=0.0.42", "pytest"]
+dev = ["fastship>=0.1.24", "fastaistyle", "fastfmt", "maturin>=1.13,<2.0", "einvoice[test]"]
+
+[project.urls]
+Homepage = "https://github.com/MorsCerta-crypto/einvoice"
+Documentation = "https://MorsCerta-crypto.github.io/einvoice/"
+Repository = "https://github.com/MorsCerta-crypto/einvoice"
+Issues = "https://github.com/MorsCerta-crypto/einvoice/issues"
+
+[project.entry-points.fastship]
+einvoice = "einvoice._modidx:d"
+
+[project.entry-points.pyskills]
+einvoice = "einvoice.skill"
+
+[tool.maturin]
+manifest-path = "py/Cargo.toml"
+python-source = "python"
+module-name = "einvoice._native"
+
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "py/Cargo.toml" }]
+
+[tool.fastship]
+branch = "main"
+release = "tag"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.chkstyle]
+skip_paths = ["python/einvoice/_modidx.py"]
