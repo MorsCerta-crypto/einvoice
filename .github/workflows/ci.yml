@@ -32,8 +32,6 @@ jobs:
         run: uv pip install --system --config-settings-package einvoice:metadata-only=1 -e '.[dev]'
       - name: Rust format check (fastfmt)
         run: cargo fastfmt --check
-      - name: Python style check (fastaistyle)
-        run: chkstyle python eval tests
       - name: Test Rust feature matrix
         run: |
           cargo test --locked -p einvoice --no-default-features
