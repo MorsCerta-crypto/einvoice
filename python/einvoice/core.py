@@ -83,6 +83,9 @@ class ValidationReport:
     findings: list[Finding] # All fatal and warning findings
     rules_checked: int # Total assertions evaluated
     eval_errors: list[str] # Any XPath evaluation errors (empty on healthy schemas)
+    profile: str | None = None # Detected profile (e.g. `XRECHNUNG`, `EN 16931`)
+    syntax: str | None = None # Detected XML syntax (`CII` or `UBL`)
+    ruleset_version: str | None = None # Bundled ruleset version used for validation
 
     @property
     def is_valid(self) -> bool:
@@ -191,7 +194,8 @@ def validate(
     "Validate an e-invoice against compiled XSD grammars, official ISO Schematrons, and PDF/A-3 carrier checks."
     raw = json.loads(_native.validate_json(_to_bytes(data)))
     findings = [Finding(f["id"], Severity(f["severity"]), f["message"], f["context"]) for f in raw["findings"]]
-    return ValidationReport(findings=findings, rules_checked=raw["rules_checked"], eval_errors=raw["eval_errors"])
+    return ValidationReport(findings=findings, rules_checked=raw["rules_checked"], eval_errors=raw["eval_errors"],
+        profile=raw.get("profile"), syntax=raw.get("syntax"), ruleset_version=raw.get("ruleset_version"))
 
 def recalculate(
     invoice: Mapping, # Canonical `Invoice` or compatible dict

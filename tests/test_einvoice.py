@@ -27,7 +27,9 @@ def test_roundtrip_convert_and_validate():
     ubl = einvoice.convert(cii, Format.XRECHNUNG_UBL)
     rep_cii, rep_ubl = einvoice.validate(cii), einvoice.validate(ubl)
     assert rep_cii.is_valid and rep_cii.rules_checked > 500
+    assert (rep_cii.profile, rep_cii.syntax, rep_cii.ruleset_version) == ('XRECHNUNG', 'CII', 'KoSIT XRechnung 3.0.2 / EN 16931')
     assert rep_ubl.is_valid and rep_ubl.rules_checked > 500
+    assert (rep_ubl.profile, rep_ubl.syntax, rep_ubl.ruleset_version) == ('XRECHNUNG', 'UBL', 'KoSIT XRechnung 3.0.2 / EN 16931')
 
     re_read = einvoice.read(ubl)
     assert re_read["id"] == inv["id"]

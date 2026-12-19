@@ -14,7 +14,14 @@ pub struct Finding { pub id: String, pub severity: Severity, pub message: String
 #[derive(Debug, Clone, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(default))]
-pub struct ValidationReport { pub findings: Vec<Finding>, pub rules_checked: usize, pub eval_errors: Vec<String> }
+pub struct ValidationReport {
+    pub findings: Vec<Finding>,
+    pub rules_checked: usize,
+    pub eval_errors: Vec<String>,
+    pub profile: Option<String>,
+    pub syntax: Option<String>,
+    pub ruleset_version: Option<String>,
+}
 
 impl ValidationReport {
     pub fn is_valid(&self) -> bool { self.eval_errors.is_empty() && !self.findings.iter().any(|f| f.severity == Severity::Fatal) }
@@ -36,6 +43,13 @@ pub fn validate_bytes(data: &[u8]) -> crate::Result<ValidationReport> {
     let syn = codec::detect_syntax(&xml)?;
     let inv = codec::read_xml(&xml)?;
     let profile = Profile::from_urn(&inv.profile_id);
+    report.profile = Some(profile.fx_level().to_string());
+    report.syntax = Some(match syn { Syntax::Cii => "CII", Syntax::Ubl => "UBL" }.to_string());
+    report.ruleset_version = Some(match (syn, profile) {
+        (_, Profile::XRechnung) => "KoSIT XRechnung 3.0.2 / EN 16931",
+        (Syntax::Cii, _) => "Factur-X / ZUGFeRD 1.0 / EN 16931",
+        (Syntax::Ubl, _) => "EN 16931 UBL",
+    }.to_string());
 
     if !schema::validate_xml(&xml, profile, &mut report)? { return Ok(report); }
 
