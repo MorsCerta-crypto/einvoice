@@ -15,12 +15,8 @@ pub struct Finding { pub id: String, pub severity: Severity, pub message: String
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(default))]
 pub struct ValidationReport {
-    pub findings: Vec<Finding>,
-    pub rules_checked: usize,
-    pub eval_errors: Vec<String>,
-    pub profile: Option<String>,
-    pub syntax: Option<String>,
-    pub ruleset_version: Option<String>,
+    pub findings: Vec<Finding>, pub rules_checked: usize, pub eval_errors: Vec<String>, pub profile: Option<String>, pub syntax: Option<String>,
+    pub ruleset_version: Option<String>
 }
 
 impl ValidationReport {
@@ -46,9 +42,8 @@ pub fn validate_bytes(data: &[u8]) -> crate::Result<ValidationReport> {
     report.profile = Some(profile.fx_level().to_string());
     report.syntax = Some(match syn { Syntax::Cii => "CII", Syntax::Ubl => "UBL" }.to_string());
     report.ruleset_version = Some(match (syn, profile) {
-        (_, Profile::XRechnung) => "KoSIT XRechnung 3.0.2 / EN 16931",
-        (Syntax::Cii, _) => "Factur-X / ZUGFeRD 1.0 / EN 16931",
-        (Syntax::Ubl, _) => "EN 16931 UBL",
+        (_, Profile::XRechnung) => "KoSIT XRechnung 3.0.2 / EN 16931", (Syntax::Cii, _) => "Factur-X / ZUGFeRD 1.0 / EN 16931",
+        (Syntax::Ubl, _) => "EN 16931 UBL"
     }.to_string());
 
     if !schema::validate_xml(&xml, profile, &mut report)? { return Ok(report); }
@@ -135,9 +130,12 @@ fn run_schema(schema: &'static Schema, xml: &str, report: &mut ValidationReport)
                 for assert in rule.asserts {
                     report.rules_checked += 1;
                     match eval_bool(&mut docs, node, schema, &rule_vars, assert.test) {
-                        Ok(res) if res == assert.is_report => report.findings.push(Finding { id: assert.id.into(), severity: assert.severity,
-                            message: assert.message.into(), context: rule.context.into() }), Ok(_) => {}
-                        Err(e) => report.eval_errors.push(format!("assert {}: {e}", assert.id))
+                        Ok(res) if res == assert.is_report => {
+                            let context = node_xpath(&docs, node, rule.context);
+                            report.findings.push(Finding { id: assert.id.into(), severity: assert.severity, message: assert.message.into(), context });
+                        }
+                        Ok(_) => {}
+                        Err(e) => report.eval_errors.push(format!("assert {}: {e}", assert.id)),
                     }
                 }
             }
@@ -145,6 +143,25 @@ fn run_schema(schema: &'static Schema, xml: &str, report: &mut ValidationReport)
     }
 
     Ok(())
+}
+
+fn node_xpath(docs: &Documents, node: xot::Node, fallback: &str) -> String {
+    let xot = docs.xot();
+    let mut parts = Vec::new();
+    for anc in xot.ancestors(node) {
+        let Some(el) = xot.element(anc) else { continue };
+        let name = el.name();
+        let local = xot.local_name_str(name);
+        let idx = xot.parent(anc).and_then(|p| {
+            let (mut same, mut pos) = (0usize, 0usize);
+            for c in xot.children(p) { if xot.element(c).is_some_and(|e| e.name() == name) { same += 1; if c == anc { pos = same; } } }
+            (same > 1).then_some(pos)
+        });
+        parts.push(match idx { Some(i) => format!("{local}[{i}]"), None => local.to_string() });
+    }
+    if parts.is_empty() { return fallback.into(); }
+    parts.reverse();
+    format!("/{}", parts.join("/"))
 }
 
 fn var_key(name: &str) -> OwnedName { OwnedName::new(name.to_string(), String::new(), String::new()) }

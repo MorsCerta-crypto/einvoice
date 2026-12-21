@@ -59,6 +59,20 @@ def test_xsd_and_schematron_failures_and_errors():
     with pytest.raises(ValueError): einvoice.write(_sample_invoice(), "bogus_format")
     assert issubclass(XmlError, EinvoiceError) and issubclass(PdfError, EinvoiceError)
 
+def test_schematron_finding_concrete_xpath():
+    inv = _sample_invoice()
+    inv["lines"] = [inv["lines"][0], dict(inv["lines"][0], id="2", item_name="Second Line")]
+    inv.recalculate()
+    ubl = inv.to_xml(Format.XRECHNUNG_UBL)
+    idx = ubl.index("<cbc:ID>2</cbc:ID>")
+    bad_ubl = ubl[:idx] + ubl[idx:].replace(">251</cbc:LineExtensionAmount>", ">999.00</cbc:LineExtensionAmount>", 1)
+    assert bad_ubl != ubl
+    rep = einvoice.validate(bad_ubl)
+    assert not rep.is_valid
+    by_id = {f.id: f.context for f in rep.findings}
+    assert by_id.get("PEPPOL-EN16931-R120") == "/Invoice/InvoiceLine[2]"
+    assert by_id.get("BR-CO-10") == "/Invoice/LegalMonetaryTotal"
+
 def test_field_specs_and_json_helpers():
     specs = einvoice.field_specs()
     assert any(s.bt == "BT-1" and s.field == "id" for s in specs)
