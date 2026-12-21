@@ -412,7 +412,7 @@ dependencies = [
 
 [[package]]
 name = "einvoice"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "lopdf",
  "proptest",
@@ -426,7 +426,7 @@ dependencies = [
 
 [[package]]
 name = "einvoice-py"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "einvoice",
  "pyo3",
