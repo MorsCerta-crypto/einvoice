@@ -19,7 +19,12 @@ pub fn detect_syntax(xml: &str) -> crate::Result<Syntax> {
 }
 
 /// Read any CII or UBL XML into the canonical `Invoice` model using `specs/fields.tsv`.
-pub fn read_xml(xml: &str) -> crate::Result<Invoice> {
+pub fn read_xml(xml: &str) -> crate::Result<Invoice> { Ok(read_xml_inner(xml, false)?.0) }
+
+/// Read any CII or UBL XML together with concrete per-instance XML path source locations.
+pub fn read_xml_with_sources(xml: &str) -> crate::Result<(Invoice, std::collections::BTreeMap<String, String>)> { read_xml_inner(xml, true) }
+
+fn read_xml_inner(xml: &str, track: bool) -> crate::Result<(Invoice, std::collections::BTreeMap<String, String>)> {
     let doc = roxmltree::Document::parse(xml).map_err(|e| Error::Xml(e.to_string()))?;
     let root = doc.root_element();
     let syn = match root.tag_name().name() {
@@ -28,22 +33,33 @@ pub fn read_xml(xml: &str) -> crate::Result<Invoice> {
     };
 
     let mut inv = Invoice::default();
-    read_doc(root, syn, &mut inv);
+    let mut map = std::collections::BTreeMap::new();
+    let mut sources = track.then_some(&mut map);
+    read_doc(root, syn, &mut inv, sources.as_deref_mut().map(|m| ("", m)));
     if syn == Syntax::Cii {
         let mut dext = ExtendedDoc::default();
-        read_doc_ext(root, syn, &mut dext);
+        read_doc_ext(root, syn, &mut dext, sources.as_deref_mut().map(|m| ("ext", m)));
         if dext != ExtendedDoc::default() { inv.ext = Some(Box::new(dext)); }
         if let Some(c) = inv.tax_point_date_code.as_deref() {
             inv.tax_point_date_code = Some(match c { "5" => "3", "29" => "35", "72" => "432", other => other }.into());
         }
     }
 
-    match syn { Syntax::Cii => read_cii_groups(root, &mut inv), Syntax::Ubl => read_ubl_groups(root, &mut inv) }
+    match syn { Syntax::Cii => read_cii_groups(root, &mut inv, &mut sources), Syntax::Ubl => read_ubl_groups(root, &mut inv, &mut sources) }
 
-    Ok(inv)
+    Ok((inv, map))
 }
 
-fn read_cii_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
+fn has_attachment_data(att: &Attachment) -> bool {
+    !att.id.is_empty() || att.description.is_some() || att.uri.is_some() || att.data_base64.is_some() || att.filename.is_some()
+}
+
+fn src_opt<'a>(
+    s: &'a mut Option<&mut std::collections::BTreeMap<String, String>>, pfx: &'a str) -> Option<(&'a str, &'a mut std::collections::BTreeMap<String, String>)> {
+    s.as_deref_mut().map(|m| (pfx, m))
+}
+
+fn read_cii_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice, sources: &mut Option<&mut std::collections::BTreeMap<String, String>>) {
     if let Some(ed) = child(root, "ExchangedDocument") {
         for n in children(ed, "IncludedNote") {
             if let Some(content) = get_text(n, "ram:Content") { inv.notes.push(Note { subject_code: get_text(n, "ram:SubjectCode"), content }); }
@@ -53,10 +69,11 @@ fn read_cii_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
 
     // Lines (BG-25..BG-32)
     for li in children(tx, "IncludedSupplyChainTradeLineItem") {
+        let lpfx = format!("lines[{}]", inv.lines.len());
         let mut line = Line::default();
-        read_line(li, Syntax::Cii, &mut line);
+        read_line(li, Syntax::Cii, &mut line, src_opt(sources, &lpfx));
         let mut lext = ExtendedLine::default();
-        read_line_ext(li, Syntax::Cii, &mut lext);
+        read_line_ext(li, Syntax::Cii, &mut lext, src_opt(sources, &format!("{lpfx}.ext")));
         if lext != ExtendedLine::default() { line.ext = Some(Box::new(lext)); }
         // Fallback base_quantity on GrossPriceProductTradePrice if absent on NetPrice
         if line.base_quantity.is_none() {
@@ -66,12 +83,12 @@ fn read_cii_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
         if let Some(prod) = child(li, "SpecifiedTradeProduct") {
             for cls in children(prod, "DesignatedProductClassification") {
                 let mut c = Classification::default();
-                read_classification(cls, Syntax::Cii, &mut c);
+                read_classification(cls, Syntax::Cii, &mut c, src_opt(sources, &format!("{lpfx}.classifications[{}]", line.classifications.len())));
                 if !c.code.is_empty() { line.classifications.push(c); }
             }
             for ch in children(prod, "ApplicableProductCharacteristic") {
                 let mut a = ItemAttribute::default();
-                read_item_attr(ch, Syntax::Cii, &mut a);
+                read_item_attr(ch, Syntax::Cii, &mut a, src_opt(sources, &format!("{lpfx}.attributes[{}]", line.attributes.len())));
                 if !a.name.is_empty() { line.attributes.push(a); }
             }
         }
@@ -79,7 +96,7 @@ fn read_cii_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
             for ac in children(ls, "SpecifiedTradeAllowanceCharge") {
                 let mut a = LineAllowanceCharge::default();
                 a.is_charge = get_text(ac, "ram:ChargeIndicator/udt:Indicator").as_deref() == Some("true");
-                read_line_allowance(ac, Syntax::Cii, &mut a);
+                read_line_allowance(ac, Syntax::Cii, &mut a, src_opt(sources, &format!("{lpfx}.allowances[{}]", line.allowances.len())));
                 line.allowances.push(a);
             }
         }
@@ -94,8 +111,8 @@ fn read_cii_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
             let tc = get_text(ard, "ram:TypeCode");
             if matches!(tc.as_deref(), Some("50") | Some("130")) { continue; }
             let mut att = Attachment::default();
-            read_attachment(ard, Syntax::Cii, &mut att);
-            if !att.id.is_empty() { inv.attachments.push(att); }
+            read_attachment(ard, Syntax::Cii, &mut att, src_opt(sources, &format!("attachments[{}]", inv.attachments.len())));
+            if has_attachment_data(&att) { inv.attachments.push(att); }
         }
     }
 
@@ -118,24 +135,24 @@ fn read_cii_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
         }
         for pm in children(st, "SpecifiedTradeSettlementPaymentMeans") {
             let mut p = PaymentMeans::default();
-            read_payment(pm, Syntax::Cii, &mut p);
+            read_payment(pm, Syntax::Cii, &mut p, src_opt(sources, &format!("payments[{}]", inv.payments.len())));
             inv.payments.push(p);
         }
         for tt in children(st, "ApplicableTradeTax") {
             if inv.tax_point_date.is_none() { inv.tax_point_date = get_text(tt, "ram:TaxPointDate/udt:DateString").map(|d| norm_date(&d)); }
             let mut t = TaxBreakdown::default();
-            read_tax(tt, Syntax::Cii, &mut t);
+            read_tax(tt, Syntax::Cii, &mut t, src_opt(sources, &format!("taxes[{}]", inv.taxes.len())));
             inv.taxes.push(t);
         }
         for ac in children(st, "SpecifiedTradeAllowanceCharge") {
             let mut a = AllowanceCharge::default();
             a.is_charge = get_text(ac, "ram:ChargeIndicator/udt:Indicator").as_deref() == Some("true");
-            read_allowance(ac, Syntax::Cii, &mut a);
+            read_allowance(ac, Syntax::Cii, &mut a, src_opt(sources, &format!("allowances[{}]", inv.allowances.len())));
             inv.allowances.push(a);
         }
         for prec in children(st, "InvoiceReferencedDocument") {
             let mut p = PrecedingInvoice::default();
-            read_preceding(prec, Syntax::Cii, &mut p);
+            read_preceding(prec, Syntax::Cii, &mut p, src_opt(sources, &format!("preceding_invoices[{}]", inv.preceding_invoices.len())));
             if !p.id.is_empty() { inv.preceding_invoices.push(p); }
         }
         if let Some(sum) = child(st, "SpecifiedTradeSettlementHeaderMonetarySummation") {
@@ -149,7 +166,7 @@ fn read_cii_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
     }
 }
 
-fn read_ubl_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
+fn read_ubl_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice, sources: &mut Option<&mut std::collections::BTreeMap<String, String>>) {
     inv.tax_point_date = get_text(root, "cbc:TaxPointDate").map(|d| norm_date(&d));
 
     for n in children(root, "Note") {
@@ -159,14 +176,14 @@ fn read_ubl_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
     }
     for br in children(root, "BillingReference") {
         let mut p = PrecedingInvoice::default();
-        read_preceding(br, Syntax::Ubl, &mut p);
+        read_preceding(br, Syntax::Ubl, &mut p, src_opt(sources, &format!("preceding_invoices[{}]", inv.preceding_invoices.len())));
         if !p.id.is_empty() { inv.preceding_invoices.push(p); }
     }
     for adr in children(root, "AdditionalDocumentReference") {
         if get_text(adr, "cbc:DocumentTypeCode").as_deref() == Some("130") { continue; }
         let mut att = Attachment::default();
-        read_attachment(adr, Syntax::Ubl, &mut att);
-        if !att.id.is_empty() { inv.attachments.push(att); }
+        read_attachment(adr, Syntax::Ubl, &mut att, src_opt(sources, &format!("attachments[{}]", inv.attachments.len())));
+        if has_attachment_data(&att) { inv.attachments.push(att); }
     }
 
     // Seller & Buyer PartyIdentifications (SEPA schemeID => BT-90 CreditorReferenceID)
@@ -214,7 +231,7 @@ fn read_ubl_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
         if inv.remittance_info.is_none() { inv.remittance_info = get_text(pm, "cbc:PaymentID"); }
         if inv.mandate_id.is_none() { inv.mandate_id = get_text(pm, "cac:PaymentMandate/cbc:ID"); }
         let mut p = PaymentMeans::default();
-        read_payment(pm, Syntax::Ubl, &mut p);
+        read_payment(pm, Syntax::Ubl, &mut p, src_opt(sources, &format!("payments[{}]", inv.payments.len())));
         p.card_network = get_text(pm, "cac:CardAccount/cbc:NetworkID");
         inv.payments.push(p);
     }
@@ -231,7 +248,7 @@ fn read_ubl_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
         }
         for sub in children(tt, "TaxSubtotal") {
             let mut t = TaxBreakdown::default();
-            read_tax(sub, Syntax::Ubl, &mut t);
+            read_tax(sub, Syntax::Ubl, &mut t, src_opt(sources, &format!("taxes[{}]", inv.taxes.len())));
             inv.taxes.push(t);
         }
     }
@@ -239,7 +256,7 @@ fn read_ubl_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
     for ac in children(root, "AllowanceCharge") {
         let mut a = AllowanceCharge::default();
         a.is_charge = get_text(ac, "cbc:ChargeIndicator").as_deref() == Some("true");
-        read_allowance(ac, Syntax::Ubl, &mut a);
+        read_allowance(ac, Syntax::Ubl, &mut a, src_opt(sources, &format!("allowances[{}]", inv.allowances.len())));
         inv.allowances.push(a);
     }
 
@@ -250,31 +267,37 @@ fn read_ubl_groups(root: roxmltree::Node<'_, '_>, inv: &mut Invoice) {
         inv.third_party_payments.push(ThirdPartyPayment { id, amount, description });
     }
 
-    for li in children(root, "InvoiceLine").chain(children(root, "CreditNoteLine")) { inv.lines.push(read_ubl_line(li)); }
+    for li in children(root, "InvoiceLine").chain(children(root, "CreditNoteLine")) {
+        let lpfx = format!("lines[{}]", inv.lines.len());
+        inv.lines.push(read_ubl_line(li, &lpfx, sources));
+    }
 }
 
-fn read_ubl_line(li: roxmltree::Node<'_, '_>) -> Line {
+fn read_ubl_line(li: roxmltree::Node<'_, '_>, pfx: &str, sources: &mut Option<&mut std::collections::BTreeMap<String, String>>) -> Line {
     let mut line = Line::default();
-    read_line(li, Syntax::Ubl, &mut line);
+    read_line(li, Syntax::Ubl, &mut line, src_opt(sources, pfx));
     for ac in children(li, "AllowanceCharge") {
         let mut a = LineAllowanceCharge::default();
         a.is_charge = get_text(ac, "cbc:ChargeIndicator").as_deref() == Some("true");
-        read_line_allowance(ac, Syntax::Ubl, &mut a);
+        read_line_allowance(ac, Syntax::Ubl, &mut a, src_opt(sources, &format!("{pfx}.allowances[{}]", line.allowances.len())));
         line.allowances.push(a);
     }
     if let Some(item) = child(li, "Item") {
         for cls in children(item, "CommodityClassification") {
             let mut c = Classification::default();
-            read_classification(cls, Syntax::Ubl, &mut c);
+            read_classification(cls, Syntax::Ubl, &mut c, src_opt(sources, &format!("{pfx}.classifications[{}]", line.classifications.len())));
             if !c.code.is_empty() { line.classifications.push(c); }
         }
         for prop in children(item, "AdditionalItemProperty") {
             let mut a = ItemAttribute::default();
-            read_item_attr(prop, Syntax::Ubl, &mut a);
+            read_item_attr(prop, Syntax::Ubl, &mut a, src_opt(sources, &format!("{pfx}.attributes[{}]", line.attributes.len())));
             if !a.name.is_empty() { line.attributes.push(a); }
         }
     }
-    for sub in children(li, "SubInvoiceLine") { line.sub_lines.push(read_ubl_line(sub)); }
+    for sub in children(li, "SubInvoiceLine") {
+        let spfx = format!("{pfx}.sub_lines[{}]", line.sub_lines.len());
+        line.sub_lines.push(read_ubl_line(sub, &spfx, sources));
+    }
     line
 }
 
@@ -412,7 +435,7 @@ fn write_cii_groups(inv: &Invoice, cur: &str, mask: u8, root: &mut XmlNode) {
         if has_en {
             for att in &inv.attachments {
                 let mut n = XmlNode::new("ram:AdditionalReferencedDocument");
-                n.set_text("ram:TypeCode", "916", None, syn);
+                if att.type_code.is_none() { n.set_text("ram:TypeCode", "916", None, syn); }
                 write_attachment(att, syn, cur, mask, &mut n);
                 ag.children.push(n);
             }
@@ -683,6 +706,30 @@ fn matches_pred(node: roxmltree::Node<'_, '_>, pred: &str) -> bool {
     if let Some(attr) = lhs.strip_prefix('@') { node.attribute(attr).is_some_and(|v| v.trim() == rhs) }
     else if let (p, Some(attr)) = strip_tail_attr(lhs) { eval_node(node, p).and_then(|c| c.attribute(attr)).is_some_and(|v| v.trim() == rhs) }
     else { eval_node(node, lhs).is_some_and(|c| text_of(c) == rhs) }
+}
+
+fn roxml_xpath(node: roxmltree::Node<'_, '_>, attr: Option<&str>) -> String {
+    let mut parts = Vec::new();
+    for anc in node.ancestors() {
+        if !anc.is_element() { continue; }
+        let name = anc.tag_name().name();
+        let idx = anc.parent().and_then(|p| {
+            let (mut same, mut pos) = (0usize, 0usize);
+            for c in p.children().filter(|c| c.is_element() && c.tag_name().name() == name) { same += 1; if c == anc { pos = same; } }
+            (same > 1).then_some(pos)
+        });
+        parts.push(match idx { Some(i) => format!("{name}[{i}]"), None => name.to_string() });
+    }
+    parts.reverse();
+    match attr { Some(a) => format!("/{}/@{a}", parts.join("/")), None => format!("/{}", parts.join("/")) }
+}
+
+fn record_src(out: &mut std::collections::BTreeMap<String, String>, pfx: &str, field: &str, root: roxmltree::Node<'_, '_>, path: &str, attr: Option<&str>) {
+    let (p, tail_attr) = strip_tail_attr(path);
+    if let Some(n) = eval_node(root, p) {
+        let key = if pfx.is_empty() { field.to_string() } else { format!("{pfx}.{field}") };
+        out.insert(key, roxml_xpath(n, attr.or(tail_attr)));
+    }
 }
 
 fn get_text(root: roxmltree::Node<'_, '_>, path: &str) -> Option<String> {

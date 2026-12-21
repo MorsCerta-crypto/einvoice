@@ -44,6 +44,14 @@ pub fn read(data: &[u8]) -> Result<Invoice> {
     else { let xml = std::str::from_utf8(data).map_err(|e| Error::Xml(format!("Invalid UTF-8: {e}")))?; codec::read_xml(xml) }
 }
 
+/// Read any e-invoice together with concrete per-instance XML path source locations.
+pub fn read_with_sources(data: &[u8]) -> Result<(Invoice, std::collections::BTreeMap<String, String>)> {
+    if pdf::is_pdf(data) { let xml = pdf::extract_xml(data)?; codec::read_xml_with_sources(&xml) } else {
+        let xml = std::str::from_utf8(data).map_err(|e| Error::Xml(format!("Invalid UTF-8: {e}")))?;
+        codec::read_xml_with_sources(xml)
+    }
+}
+
 /// Serialize a canonical `Invoice` to CII or UBL XML for the requested `Format`.
 pub fn write(invoice: &Invoice, format: Format) -> Result<String> { codec::write_xml(invoice, format) }
 

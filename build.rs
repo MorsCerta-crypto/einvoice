@@ -37,7 +37,10 @@ fn gen_fields(out_dir: &str) {
         ("line", "crate::model::Line"), ("line_allowance", "crate::model::LineAllowanceCharge"), ("classification", "crate::model::Classification"),
         ("item_attr", "crate::model::ItemAttribute"), ("doc_ext", "crate::model::ExtendedDoc"), ("line_ext", "crate::model::ExtendedLine"),
     ] {
-        let _ = writeln!(out, "pub fn read_{scope}(node: roxmltree::Node<'_, '_>, syn: Syntax, target: &mut {ty}) {{");
+        let _ = writeln!(
+            out,
+            "#[allow(unused_mut)]\npub fn read_{scope}(node: roxmltree::Node<'_, '_>, syn: Syntax, target: &mut {ty}, mut sources: Option<(&str, &mut std::collections::BTreeMap<String, String>)>) {{"
+        );
         for (_, _, field, _, kind, cii, ubl) in rows.iter().filter(|r| r.0 == scope) {
             let path = format!("match syn {{ Syntax::Cii => {cii:?}, Syntax::Ubl => {ubl:?} }}");
             let code = gen_read(field, kind, &path);
@@ -70,20 +73,22 @@ fn parse_profiles(s: &str) -> u8 {
 }
 
 fn gen_read(field: &str, kind: &str, path: &str) -> String {
+    let rec = |attr: &str| format!("if let Some((p, ref mut out)) = sources {{ record_src(out, p, {field:?}, node, {path}, {attr}); }}");
     if let Some(attr) = kind.strip_prefix("attr(").and_then(|s| s.strip_suffix(')')) {
-        return format!("if let Some(v) = get_attr(node, {path}, {attr:?}) {{ target.{field} = v; }}");
+        return format!("if let Some(v) = get_attr(node, {path}, {attr:?}) {{ target.{field} = v; {} }}", rec(&format!("Some({attr:?})")));
     }
     if let Some(attr) = kind.strip_prefix("opt_attr(").and_then(|s| s.strip_suffix(')')) {
-        return format!("if let Some(v) = get_attr(node, {path}, {attr:?}) {{ target.{field} = Some(v); }}");
+        return format!("if let Some(v) = get_attr(node, {path}, {attr:?}) {{ target.{field} = Some(v); {} }}", rec(&format!("Some({attr:?})")));
     }
+    let r = rec("None");
     match kind {
-        "str" => format!("if let Some(v) = get_text(node, {path}) {{ target.{field} = v; }}"),
-        "opt" => format!("if let Some(v) = get_text(node, {path}) {{ target.{field} = Some(v); }}"),
-        "opt_raw" => format!("if let Some(v) = get_raw_text(node, {path}) {{ target.{field} = Some(v); }}"),
-        "date" => format!("if let Some(v) = get_text(node, {path}) {{ target.{field} = norm_date(&v); }}"),
-        "opt_date" => format!("if let Some(v) = get_text(node, {path}) {{ target.{field} = Some(norm_date(&v)); }}"),
-        "dec" | "dec_cur" => format!("if let Some(v) = get_dec(node, {path}) {{ target.{field} = v; }}"),
-        "opt_dec" | "opt_dec_cur" | "opt_dec_cur_both" => format!("if let Some(v) = get_dec(node, {path}) {{ target.{field} = Some(v); }}"),
+        "str" => format!("if let Some(v) = get_text(node, {path}) {{ target.{field} = v; {r} }}"),
+        "opt" => format!("if let Some(v) = get_text(node, {path}) {{ target.{field} = Some(v); {r} }}"),
+        "opt_raw" => format!("if let Some(v) = get_raw_text(node, {path}) {{ target.{field} = Some(v); {r} }}"),
+        "date" => format!("if let Some(v) = get_text(node, {path}) {{ target.{field} = norm_date(&v); {r} }}"),
+        "opt_date" => format!("if let Some(v) = get_text(node, {path}) {{ target.{field} = Some(norm_date(&v)); {r} }}"),
+        "dec" | "dec_cur" => format!("if let Some(v) = get_dec(node, {path}) {{ target.{field} = v; {r} }}"),
+        "opt_dec" | "opt_dec_cur" | "opt_dec_cur_both" => format!("if let Some(v) = get_dec(node, {path}) {{ target.{field} = Some(v); {r} }}"),
         other => panic!("unsupported kind in fields.tsv: {other}"),
     }
 }

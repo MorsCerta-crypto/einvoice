@@ -10,10 +10,10 @@ r"""Read, write, convert, embed, and validate ZUGFeRD/Factur-X (all 5 profiles) 
 
 from . import EinvoiceError, FieldSpec, Finding, Format, Invoice, PdfError, Profile, Severity
 from . import UnsupportedFormatError, ValidationError, ValidationReport, XmlError
-from . import convert, embed_pdf, field_specs, read, recalculate, validate, write
+from . import convert, embed_pdf, field_specs, read, read_with_sources, recalculate, validate, write
 
 __all__ = [
     "Profile", "Format", "Severity", "Finding", "ValidationReport", "FieldSpec",
-    "Invoice", "read", "write", "convert", "embed_pdf", "validate", "recalculate", "field_specs",
+    "Invoice", "read", "read_with_sources", "write", "convert", "embed_pdf", "validate", "recalculate", "field_specs",
     "EinvoiceError", "XmlError", "PdfError", "ValidationError", "UnsupportedFormatError",
 ]

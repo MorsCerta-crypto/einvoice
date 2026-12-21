@@ -44,6 +44,12 @@ fn read_json(py: Python<'_>, data: &[u8]) -> PyResult<String> {
 }
 
 #[pyfunction]
+fn read_with_sources_json(py: Python<'_>, data: &[u8]) -> PyResult<String> {
+    let (invoice, sources) = py.allow_threads(|| einvoice::read_with_sources(data)).map_err(to_py_err)?;
+    serde_json::to_string(&serde_json::json!({ "invoice": invoice, "sources": sources })).map_err(|e| EinvoiceError::new_err(e.to_string()))
+}
+
+#[pyfunction]
 fn write_json(py: Python<'_>, invoice_json: &str, fmt: &str) -> PyResult<String> {
     let inv = parse_invoice(invoice_json)?;
     let target = parse_format(fmt)?;
@@ -96,6 +102,7 @@ fn _native(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("ValidationError", py.get_type::<ValidationError>())?;
     m.add("UnsupportedFormatError", py.get_type::<UnsupportedFormatError>())?;
     m.add_function(wrap_pyfunction!(read_json, m)?)?;
+    m.add_function(wrap_pyfunction!(read_with_sources_json, m)?)?;
     m.add_function(wrap_pyfunction!(write_json, m)?)?;
     m.add_function(wrap_pyfunction!(convert, m)?)?;
     m.add_function(wrap_pyfunction!(embed_pdf_json, m)?)?;

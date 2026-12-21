@@ -131,8 +131,8 @@ pub struct PrecedingInvoice { pub id: String, pub issue_date: Option<String> }
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(default))]
 pub struct Attachment {
-    pub id: String, pub description: Option<String>, pub uri: Option<String>, pub data_base64: Option<String>, pub mime_code: Option<String>,
-    pub filename: Option<String>
+    pub id: String, pub type_code: Option<String>, pub description: Option<String>, pub uri: Option<String>, pub data_base64: Option<String>,
+    pub mime_code: Option<String>, pub filename: Option<String>
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

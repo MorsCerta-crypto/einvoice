@@ -73,6 +73,26 @@ def test_schematron_finding_concrete_xpath():
     assert by_id.get("PEPPOL-EN16931-R120") == "/Invoice/InvoiceLine[2]"
     assert by_id.get("BR-CO-10") == "/Invoice/LegalMonetaryTotal"
 
+def test_read_with_sources_and_attachment_metadata():
+    inv = _sample_invoice()
+    inv["lines"] = [inv["lines"][0], dict(inv["lines"][0], id="2", item_name="Second Line")]
+    inv["attachments"] = [dict(id="", type_code="916", description="Timesheet", mime_code="application/pdf", filename="hours.pdf", data_base64="JVBERi0x")]
+    inv.recalculate()
+    cii = inv.to_xml(Format.XRECHNUNG_CII)
+    parsed_cii, srcs_cii = einvoice.read_with_sources(cii)
+    att = parsed_cii["attachments"][0]
+    assert (att["id"], att["type_code"], att["filename"], att["mime_code"]) == ("", "916", "hours.pdf", "application/pdf")
+    assert srcs_cii["attachments[0].type_code"].endswith("/AdditionalReferencedDocument/TypeCode")
+    ubl = inv.to_xml(Format.XRECHNUNG_UBL)
+    parsed_ubl, srcs_ubl = einvoice.read_with_sources(ubl)
+    assert (parsed_ubl["attachments"][0]["id"], parsed_ubl["attachments"][0]["filename"]) == ("", "hours.pdf")
+    assert srcs_ubl["id"] == "/Invoice/ID"
+    assert srcs_ubl["lines[0].net_amount"] == "/Invoice/InvoiceLine[1]/LineExtensionAmount"
+    assert srcs_ubl["lines[1].net_amount"] == "/Invoice/InvoiceLine[2]/LineExtensionAmount"
+    assert srcs_ubl["attachments[0].filename"].endswith("/EmbeddedDocumentBinaryObject/@filename")
+    inv["attachments"][0]["id"] = "ATT-1"
+    assert einvoice.validate(inv.to_xml(Format.XRECHNUNG_UBL)).is_valid
+
 def test_field_specs_and_json_helpers():
     specs = einvoice.field_specs()
     assert any(s.bt == "BT-1" and s.field == "id" for s in specs)

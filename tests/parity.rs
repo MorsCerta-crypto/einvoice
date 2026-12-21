@@ -37,6 +37,8 @@ fn test_full_66_standard_corpus_and_cross_syntax_parity() {
         if inv_a.order_ref.is_none() && inv_b.order_ref.as_deref() == Some("NA") { inv_b.order_ref = None; }
         for p in &mut inv_a.payments { p.card_network = None; }
         for p in &mut inv_b.payments { p.card_network = None; }
+        for a in &mut inv_a.attachments { a.type_code = None; }
+        for a in &mut inv_b.attachments { a.type_code = None; }
         inv_a.ext = None;
         for l in &mut inv_a.lines { l.ext = None; }
         assert_eq!(inv_a, inv_b, "lossless round-trip mismatch for {fname}");
@@ -400,6 +402,8 @@ fn test_xrechnung_remaining_20_extensions_cius_cvd() {
         if inv_a.totals.tax_total.is_none() && inv_b.totals.tax_total == Some(Decimal::ZERO) { inv_b.totals.tax_total = None; }
         for p in &mut inv_a.payments { p.card_network = None; }
         for p in &mut inv_b.payments { p.card_network = None; }
+        for a in &mut inv_a.attachments { a.type_code = None; }
+        for a in &mut inv_b.attachments { a.type_code = None; }
         inv_a.ext = None;
         for l in &mut inv_a.lines { l.ext = None; }
         assert_eq!(inv_a, inv_b, "lossless round-trip mismatch for {tag}/{fname}");

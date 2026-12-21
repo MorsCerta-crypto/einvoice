@@ -175,12 +175,14 @@ fn test_proptest_500_fuzz_instances_and_mutations() {
         }
 
         // Lossless round-trip across CII, UBL, and ZUGFeRD-PDF
-        let r_cii = einvoice::read(cii.as_bytes()).unwrap();
+        let mut r_cii = einvoice::read(cii.as_bytes()).unwrap();
         let mut r_ubl = einvoice::read(ubl.as_bytes()).unwrap();
         let mut r_pdf = einvoice::read(&pdf).unwrap();
         let mut expected = inv.clone();
         expected.profile_id = r_cii.profile_id.clone();
         expected.business_process = r_cii.business_process.clone();
+        for a in &mut r_cii.attachments { if a.type_code.as_deref() == Some("916") { a.type_code = None; } }
+        for a in &mut r_pdf.attachments { if a.type_code.as_deref() == Some("916") { a.type_code = None; } }
         assert_eq!(r_cii, expected, "fuzz {idx} CII round-trip mismatch");
         r_ubl.profile_id = expected.profile_id.clone();
         r_ubl.business_process = expected.business_process.clone();

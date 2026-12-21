@@ -37,10 +37,11 @@ from . import _native
 
 __all__ = [
     "Profile", "Format", "Severity", "Finding", "ValidationReport", "FieldSpec",
-    "Invoice", "read", "write", "convert", "embed_pdf", "validate", "recalculate", "field_specs",
+    "Invoice", "read", "read_with_sources", "write", "convert", "embed_pdf", "validate", "recalculate", "field_specs",
 ]
 
 DataInput = bytes | bytearray | memoryview | str | Path
+SourceMap = dict[str, str]
 
 "## Types"
 
@@ -164,6 +165,13 @@ def read(
 ) -> Invoice:
     "Read any e-invoice (auto-detects ZUGFeRD/Factur-X PDF, UN/CEFACT CII XML, or OASIS UBL 2.1 XML)."
     return Invoice(json.loads(_native.read_json(_to_bytes(data))))
+
+def read_with_sources(
+    data: DataInput, # Raw XML/PDF bytes, inline XML `str`, or `Path` to a file
+) -> tuple[Invoice, SourceMap]:
+    "Read any e-invoice together with concrete per-instance XML path source locations."
+    raw = json.loads(_native.read_with_sources_json(_to_bytes(data)))
+    return Invoice(raw["invoice"]), dict(raw["sources"])
 
 def write(
     invoice: Mapping, # Canonical `Invoice` or compatible dict (missing optional fields default cleanly)

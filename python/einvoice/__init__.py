@@ -6,7 +6,7 @@ from .core import *
 
 __all__ = [
     "__version__", "Profile", "Format", "Severity", "Finding", "ValidationReport",
-    "FieldSpec", "Invoice", "read", "write", "convert", "embed_pdf", "validate",
+    "FieldSpec", "Invoice", "read", "read_with_sources", "write", "convert", "embed_pdf", "validate",
     "recalculate", "field_specs",
     "EinvoiceError", "XmlError", "PdfError", "ValidationError", "UnsupportedFormatError",
 ]
