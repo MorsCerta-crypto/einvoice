@@ -7,7 +7,7 @@ name = "einvoice"
 dynamic = ["version"]
 description = "Minimal, spec-driven pure-Rust library for ZUGFeRD/Factur-X and XRechnung (EN 16931) e-invoices with Python bindings."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "MIT OR Apache-2.0"
 authors = [{ name = "Konrad", email = "62557233+MorsCerta-crypto@users.noreply.github.com" }]
 classifiers = [
